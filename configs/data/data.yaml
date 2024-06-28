@@ -9,6 +9,8 @@ defaults:
   - dataset@dataset_cfgs.ted: ted
   - dataset/example@dataset_cfgs.interpro: interpro
   - _self_
+train_target: all
+eval_target: interpro
 data_weights:
   openfold_aligned: 0.125
   openfold_raw: 0.125

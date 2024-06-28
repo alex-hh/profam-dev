@@ -71,7 +71,7 @@ def load_protein_dataset(
         "text",
         data_files=cfg.data_path_pattern,
         split=split,
-        streaming=True,
+        # streaming=True,
         sample_by="document",
     )
     dataset = dataset.map(preprocess_fasta, batched=False, remove_columns=["text"])
@@ -85,6 +85,8 @@ class ProteinDataModule(LightningDataModule):
         dataset_cfgs: Dict[str, ProteinDatasetConfig],
         data_weights: Dict[str, float],
         tokenizer_path: str,
+        train_target: str = "all",
+        eval_target: str = "interpro",
         batch_size: int = 8,
         max_tokens: int = 5000,
         evaluate_gym: bool = False,
@@ -98,6 +100,8 @@ class ProteinDataModule(LightningDataModule):
         self.dataset_cfgs = dataset_cfgs
         self.data_weights = data_weights
         self.batch_size = batch_size
+        self.train_target = train_target
+        self.eval_target = eval_target
         self.max_tokens = max_tokens
         if num_workers is None:
             num_workers = os.cpu_count() or 1
@@ -117,6 +121,9 @@ class ProteinDataModule(LightningDataModule):
             mask_token="[MASK]",
             add_special_tokens=True,
         )
+        
+        if self.train_target != "all":
+            self.dataset_cfgs = {self.train_target: self.dataset_cfgs[self.train_target]}
         self.collator = DataCollatorForLanguageModeling(self.tokenizer, mlm=False)
 
         if self.evaluate_gym:
@@ -155,22 +162,22 @@ class ProteinDataModule(LightningDataModule):
             seed=42,
         )
         self.val_dataset = load_protein_dataset(
-            self.dataset_cfgs["interpro"], self.tokenizer, self.max_tokens
+            self.dataset_cfgs[self.eval_target], self.tokenizer, self.max_tokens
         )
         self.test_dataset = load_protein_dataset(
-            self.dataset_cfgs["interpro"], self.tokenizer, self.max_tokens
+            self.dataset_cfgs[self.eval_target], self.tokenizer, self.max_tokens
         )
         if self.evaluate_gym:
             # TODO: add configuration to avoid hardcoding
             self.gym_dataset = load_gym_dataset(
-                dms_ids=["BLAT_ECOLX_Jacquier_2013", "DLG4_RAT_McLaughlin_2012"],
+                dms_ids=self.gym_dms_ids,
                 tokenizer=self.tokenizer,
                 max_mutated_sequences=self.max_gym_sequences,
                 gym_data_dir=self.gym_data_dir,
             )
         if self.evaluate_ec_class:
             self.ec_class_dataset = load_classifier_dataset(
-                "data/example_data/expasy_ec/*.fasta", self.tokenizer
+                self.dataset_cfgs["ec"]["data_path_pattern"], self.tokenizer
             )
 
     def train_dataloader(self) -> list[DataLoader]:
@@ -201,15 +208,15 @@ class ProteinDataModule(LightningDataModule):
                     ),  # n.b. in this case we do standard collation
                 ]
             )
-        if self.evaluate_ec_class:
-            loaders.append(
-                DataLoader(
-                    self.ec_class_dataset,
-                    batch_size=1,
-                    collate_fn=self.collator,
-                    shuffle=False,
-                )
-            )
+        # if self.evaluate_ec_class:
+        #     loaders.append(
+        #         DataLoader(
+        #             self.ec_class_dataset,
+        #             batch_size=1,
+        #             collate_fn=self.collator,
+        #             shuffle=False,
+        #         )
+        #     )
         return loaders
 
     def test_dataloader(self) -> list[DataLoader]:
@@ -232,13 +239,13 @@ class ProteinDataModule(LightningDataModule):
                     )  # n.b. in this case we do standard collation
                 ]
             )
-        if self.evaluate_ec_class:
-            loaders.append(
-                DataLoader(
-                    self.ec_class_dataset,
-                    batch_size=1,
-                    collate_fn=self.collator,
-                    shuffle=False,
-                )
-            )
+        # if self.evaluate_ec_class:
+        #     loaders.append(
+        #         DataLoader(
+        #             self.ec_class_dataset,
+        #             batch_size=1,
+        #             collate_fn=self.collator,
+        #             shuffle=False,
+        #         )
+        #     )
         return loaders
