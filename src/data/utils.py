@@ -117,6 +117,7 @@ def load_protein_dataset(
     use_seq_pos: bool = False,
     max_seq_pos: int = None,
 ) -> Dataset:
+    
     def preprocess_fasta(example: Dict[str, Any]) -> Dict[str, Any]:
         sequences = [
             seq
@@ -168,11 +169,12 @@ def load_protein_dataset(
             )
 
         return tokenized
-
+    
     if cfg.data_path_pattern is not None:
         # replace hf path resolution with manual glob, to allow repetition
         # https://github.com/huggingface/datasets/blob/98fdc9e78e6d057ca66e58a37f49d6618aab8130/src/datasets/data_files.py#L323
-        data_files = glob.glob(os.path.join(data_dir, cfg.data_path_pattern))
+        # data_files = glob.glob(os.path.join(data_dir, cfg.data_path_pattern))
+        data_files = glob.glob(cfg.data_path_pattern)
     else:
         assert cfg.data_path_file is not None
         with open(os.path.join(data_dir, cfg.data_path_file), "r") as f:

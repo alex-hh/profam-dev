@@ -1,0 +1,57 @@
+# @package _global_
+
+defaults:
+  - override /data: data
+  - override /callbacks: default
+  - override /logger: wandb
+  - override /trainer: default
+  - override /model: mistral
+
+
+tags: ["mistral", "ec"]
+seed: 11111
+
+data:
+  train_target: ec # all or dataset name, e.g. ec, ted, interpro
+  val_dataset_name: ec # dataset name, e.g. ec, ted, interpro
+  dataset_cfgs:
+    ec:
+      data_path_pattern: data/overfitting_test/ec/2_7_7_6/*.fasta
+  data_weights:
+    ec: 1.0
+  evaluate_gym: false
+  num_workers: 1
+
+model:
+  config:
+    intermediate_size: 1024
+    num_hidden_layers: 6
+
+
+callbacks:
+  dirpath: ${paths.output_dir}/checkpoints
+  filename: epoch_{epoch:03d}
+  model_checkpoint: val/loss
+  mode: min
+  save_last: true
+  save_top_k: 1
+
+trainer:
+  val_check_interval: null
+  check_val_every_n_epoch: 1
+  accelerator: gpu
+  devices: auto
+  precision: bf16-mixed
+  max_epochs: 1000000
+  # max_epochs: 5
+  min_epochs: 10
+  gradient_clip_val: 2.5
+
+
+logger:
+  wandb:
+    tags: ${tags}
+    group: "ec"
+    offline: true
+  aim:
+    experiment: "ec"

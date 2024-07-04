@@ -24,6 +24,7 @@ class ProteinDataModule(LightningDataModule):
         tokenizer_path: str,
         data_dir: str,
         val_dataset_name: str,
+        train_target: Optional[str] = None,
         batch_size: int = 8,
         max_tokens: int = 5000,
         evaluate_gym: bool = False,
@@ -40,11 +41,10 @@ class ProteinDataModule(LightningDataModule):
         self.dataset_cfgs = dataset_cfgs
         self.data_weights = data_weights
         self.batch_size = batch_size
-        self.train_target = train_target
-        self.eval_target = eval_target
         self.max_tokens = max_tokens
         self.data_dir = data_dir
         self.val_dataset_name = val_dataset_name
+        self.train_target = train_target
         self.num_workers = num_workers
         self.evaluate_gym = evaluate_gym
         self.gym_data_dir = os.path.join(self.data_dir, gym_data_dir)
@@ -73,24 +73,38 @@ class ProteinDataModule(LightningDataModule):
 
         train_datasets = []
         train_data_weights = []
-        for data_key, dataset_config in self.dataset_cfgs.items():
-            if data_key != self.val_dataset_name:
-                dataset = load_protein_dataset(
-                    dataset_config,
-                    self.tokenizer,
-                    self.max_tokens,
-                    data_dir=self.data_dir,
-                    include_doc_hashes=self.count_doc_hashes,
-                    use_seq_pos=self.use_seq_pos,
-                    max_seq_pos=self.max_seq_pos,
-                )
-                # unclear how to get a sharded dataset for use with num workers?
-                # actually when using data_files n_shards is equal to n_files
-                # https://huggingface.co/docs/datasets/about_mapstyle_vs_iterable
-                # https://huggingface.co/docs/datasets/v2.20.0/en/package_reference/main_classes#datasets.Dataset.to_iterable_dataset
-                # https://github.com/huggingface/datasets/pull/5735
-                train_datasets.append(dataset)
-                train_data_weights.append(self.data_weights[data_key])
+        if self.train_target == "all":
+            for data_key, dataset_config in self.dataset_cfgs.items():
+                if data_key != self.val_dataset_name:
+                    dataset = load_protein_dataset(
+                        dataset_config,
+                        self.tokenizer,
+                        self.max_tokens,
+                        data_dir=self.data_dir,
+                        include_doc_hashes=self.count_doc_hashes,
+                        use_seq_pos=self.use_seq_pos,
+                        max_seq_pos=self.max_seq_pos,
+                    )
+                    # unclear how to get a sharded dataset for use with num workers?
+                    # actually when using data_files n_shards is equal to n_files
+                    # https://huggingface.co/docs/datasets/about_mapstyle_vs_iterable
+                    # https://huggingface.co/docs/datasets/v2.20.0/en/package_reference/main_classes#datasets.Dataset.to_iterable_dataset
+                    # https://github.com/huggingface/datasets/pull/5735
+                    train_datasets.append(dataset)
+                    train_data_weights.append(self.data_weights[data_key])
+        else:
+            dataset = load_protein_dataset(
+                        self.dataset_cfgs[self.train_target],
+                        self.tokenizer,
+                        self.max_tokens,
+                        data_dir=self.data_dir,
+                        include_doc_hashes=self.count_doc_hashes,
+                        use_seq_pos=self.use_seq_pos,
+                        max_seq_pos=self.max_seq_pos,
+                        )
+            train_datasets.append(dataset)
+            train_data_weights.append(self.data_weights[self.train_target])
+            
         self.train_dataset = interleave_datasets(
             train_datasets,
             probabilities=train_data_weights,
@@ -169,15 +183,15 @@ class ProteinDataModule(LightningDataModule):
                     ),  # n.b. in this case we do standard collation
                 ]
             )
-        # if self.evaluate_ec_class:
-        #     loaders.append(
-        #         DataLoader(
-        #             self.ec_class_dataset,
-        #             batch_size=1,
-        #             collate_fn=self.collator,
-        #             shuffle=False,
-        #         )
-        #     )
+        if self.evaluate_ec_class:
+            loaders.append(
+                DataLoader(
+                    self.ec_class_dataset,
+                    batch_size=1,
+                    collate_fn=self.collator,
+                    shuffle=False,
+                )
+            )
         return loaders
 
     def test_dataloader(self) -> list[DataLoader]:
@@ -200,13 +214,13 @@ class ProteinDataModule(LightningDataModule):
                     )  # n.b. in this case we do standard collation
                 ]
             )
-        # if self.evaluate_ec_class:
-        #     loaders.append(
-        #         DataLoader(
-        #             self.ec_class_dataset,
-        #             batch_size=1,
-        #             collate_fn=self.collator,
-        #             shuffle=False,
-        #         )
-        #     )
+        if self.evaluate_ec_class:
+            loaders.append(
+                DataLoader(
+                    self.ec_class_dataset,
+                    batch_size=1,
+                    collate_fn=self.collator,
+                    shuffle=False,
+                )
+            )
         return loaders
