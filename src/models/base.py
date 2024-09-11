@@ -409,6 +409,9 @@ class BaseFamilyLitModule(BaseLitModule):
     def get_forward_kwargs(self, batch):
         return {"seq_pos": batch.get("seq_pos", None)} if self.use_seq_pos else {}
 
+    def _init_forward_with_cache_kwargs(self, input_ids):
+        return {}
+
     def _score_seqs_kv_cache(
         self,
         input_ids,
@@ -425,6 +428,7 @@ class BaseFamilyLitModule(BaseLitModule):
         all_lls = []
         forward_kwargs = {"seq_pos": seq_pos} if self.use_seq_pos else {}
         outputs = self.model(input_ids=input_ids, use_cache=True, **forward_kwargs)
+        forward_with_cache_kwargs = self._init_forward_with_cache_kwargs(input_ids)
         past_key_values = (
             outputs.past_key_values
         )  # just a tuple of tensors - doesn't get extended
@@ -438,14 +442,13 @@ class BaseFamilyLitModule(BaseLitModule):
             ].reshape(
                 -1, L
             )  # b_mut, L
-            forward_kwargs = {}
             if self.use_seq_pos:
                 this_seq_pos = completion_seq_pos[
                     :, batch_start : batch_start + batch_size
                 ].reshape(
                     -1, L
                 )  # TODO: does cache affect seq pos in any way? doesnt seem like it should
-                forward_kwargs["seq_pos"] = this_seq_pos
+                forward_with_cache_kwargs["seq_pos"] = this_seq_pos
 
             actual_batch_size = this_input_ids.shape[0]
             cache = UpdatedDynamicCache.from_legacy_cache(past_key_values)
@@ -455,7 +458,7 @@ class BaseFamilyLitModule(BaseLitModule):
                 input_ids=this_input_ids,
                 past_key_values=cache,
                 use_cache=True,
-                **forward_kwargs,
+                **forward_with_cache_kwargs,
             )
             labels = torch.where(
                 this_input_ids == self.tokenizer.pad_token_id,
