@@ -91,6 +91,7 @@ def build_semi_causal_attention_mask(
     sep_token_id,
     cache_position,
     last_sep_index,
+    target_length,
 ):
     """Create a 4D mask that is causal between sequences and non-causal within sequences.
 
@@ -117,6 +118,12 @@ def build_semi_causal_attention_mask(
     )  # -inf at disallowed positions, 0. at allowed positions
 
     # if we're using cache, we need to know the index at which the current sequence starts (last_sep_index)
+    if torch.is_tensor(last_sep_index):
+        assert (
+            last_sep_index[0] == last_sep_index
+        ).all(), "All sequences must start at the same index currently"
+        last_sep_index = last_sep_index[0].item()
+
     if using_cache:
         input_sequence_index = torch.zeros(bsz, target_length)
         input_sequence_index[:, last_sep_index:cache_position] = 1
@@ -138,3 +145,30 @@ def build_semi_causal_attention_mask(
     attention_mask = torch.where(same_sequence_mask, 0.0, causal_mask)
 
     return attention_mask
+
+
+class HybridCausalBidirectionalAttentionMaskingMixin:
+    def _init_forward_with_cache_kwargs(self, input_ids):
+        # point is that we need to know the last sep index
+        # (and the target length - but this can be inferred from the cache)
+        last_sep_index = input_ids == self.tokenizer.sep_token_id
+        # Create a mask where the sep_token_id occurs
+        sep_mask = input_ids == sep_token_id  # shape: (batch_size, sequence_length)
+
+        # Get the last occurrence by finding the max index where sep_mask is True
+        # We need to multiply by torch.arange so that the non-sep indices don't interfere.
+        batch_size, seq_len = input_ids.shape
+        indices = (
+            torch.arange(seq_len, device=input_ids.device)
+            .unsqueeze(0)
+            .expand_as(input_ids)
+        )
+
+        # Masked indices (where sep_token_id occurs)
+        sep_indices = torch.where(
+            sep_mask, indices, torch.tensor(-1, device=input_ids.device)
+        )
+
+        # Get the max index for each sequence in the batch (which gives the last occurrence)
+        last_sep_index = sep_indices.max(dim=1).values  # shape: (batch_size)
+        return {"last_sep_index": last_sep_index}
