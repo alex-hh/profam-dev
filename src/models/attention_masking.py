@@ -51,6 +51,7 @@ def _prepare_4d_causal_attention_mask_with_cache_position(
     if attention_mask is not None and attention_mask.dim() == 4:
         # In this case we assume that the mask comes already in inverted form and requires no inversion or slicing.
         causal_mask = attention_mask
+        # TODO: we should still cast in this case
     else:
         causal_mask = torch.full(
             (sequence_length, target_length),
@@ -99,6 +100,7 @@ def build_semi_causal_attention_mask(
     batch_size: int,
     using_cache: bool,
     attention_mask_2d: Optional[torch.Tensor] = None,
+    enable_bidirectional: bool = True,
 ):
     """Create a 4D mask that is causal between sequences and non-causal within sequences.
 
@@ -118,6 +120,7 @@ def build_semi_causal_attention_mask(
     # c.f. https://github.com/huggingface/transformers/blob/c35d2ccf5a5ebcab24a0b9da3cb2527b3ae565a0/src/transformers/modeling_attn_mask_utils.py#L23
     if attention_mask_2d is not None:
         assert attention_mask_2d.ndim == 2
+
     causal_mask = _prepare_4d_causal_attention_mask_with_cache_position(
         attention_mask=attention_mask_2d,
         sequence_length=input_ids.shape[1],
@@ -128,6 +131,8 @@ def build_semi_causal_attention_mask(
         cache_position=cache_position,
         batch_size=batch_size,
     )  # -inf at disallowed positions, 0. at allowed positions
+    if not enable_bidirectional:
+        return causal_mask
 
     # if we're using cache, we need to know the index at which the current sequence starts (last_sep_index)
     if torch.is_tensor(last_sep_index):
@@ -154,7 +159,7 @@ def build_semi_causal_attention_mask(
         same_sequence_mask = (
             sequence_index[:, None, :] == sequence_index[:, :, None]
         )  # b, l, l
-    attention_mask = torch.where(same_sequence_mask, 0.0, causal_mask)
+    attention_mask = torch.where(same_sequence_mask, 0.0, causal_mask).to(causal_mask)
 
     return attention_mask
 
@@ -165,7 +170,9 @@ class HybridCausalBidirectionalAttentionMaskingLearnerMixin:
         # (and the target length - but this can be inferred from the cache)
         last_sep_index = input_ids == self.tokenizer.sep_token_id
         # Create a mask where the sep_token_id occurs
-        sep_mask = input_ids == sep_token_id  # shape: (batch_size, sequence_length)
+        sep_mask = (
+            input_ids == self.tokenizer.sep_token_id
+        )  # shape: (batch_size, sequence_length)
 
         # Get the last occurrence by finding the max index where sep_mask is True
         # We need to multiply by torch.arange so that the non-sep indices don't interfere.
@@ -192,7 +199,7 @@ class HybridCausalBidirectionalAttentionMaskingLearnerMixin:
         }
 
 
-class HybridCausalBidirectionalAttentionMaskingModelMixin:
+class HybridCausalBidirectionalAttentionLlamaModelMixin:
     def forward(
         self,
         input_ids: torch.LongTensor,
@@ -209,14 +216,19 @@ class HybridCausalBidirectionalAttentionMaskingModelMixin:
         last_sep_index: Optional[torch.LongTensor] = None,
         sep_token_for_attention_mask_id: Optional[int] = None,
         cache_position: Optional[torch.LongTensor] = None,
+        enable_bidirectional: Optional[bool] = True,
         **kwargs,  # e.g. labels
     ):
+        """Basically skips update_causal_mask by precomputing."""
         assert sep_token_for_attention_mask_id is not None
         if past_key_values is not None:
             assert last_sep_index is not None
 
+        # Needed for device, dtype
+        if inputs_embeds is None:
+            inputs_embeds = self.embed_tokens(input_ids)
+
         # compute cache_position.
-        # c.f. llama:
         # TODO: may need to assert type of cache...
         if cache_position is None:
             past_seen_tokens = (
@@ -228,12 +240,9 @@ class HybridCausalBidirectionalAttentionMaskingModelMixin:
                 device=inputs_embeds.device,
             )
 
-        # TODO: check attention implementation...some of this code is attention implementation
-        # specific in e.g. llamamodel._update_causal_mask - which is why there's a whole separate function...
-
-        # For SDPA, when possible, we will rely on its `is_causal` argument instead of its `attn_mask` argument, in
-        # order to dispatch on Flash Attention 2. This feature is not compatible with static cache, as SDPA will fail
-        # to infer the attention mask.
+        # TODO: check attention implementation - c.f. comment on eager in update_causal_mask
+        if self.config._attn_implementation == "flash_attention_2":
+            raise ValueError("Flash attention doesn't support 4d masks")
 
         # Q. is any of this model-specific?
         past_seen_tokens = (
@@ -241,10 +250,9 @@ class HybridCausalBidirectionalAttentionMaskingModelMixin:
         )
         using_static_cache = isinstance(past_key_values, StaticCache)
 
-        # input tensor should be inputs embeds...a bit tricky...
-        dtype, device = input_tensor.dtype, input_tensor.device
+        dtype, device = inputs_embeds.dtype, inputs_embeds.device
         min_dtype = torch.finfo(dtype).min
-        sequence_length = input_tensor.shape[1]
+        sequence_length = inputs_embeds.shape[1]
         if using_static_cache:
             target_length = past_key_values.get_max_length()
         else:
@@ -262,6 +270,23 @@ class HybridCausalBidirectionalAttentionMaskingModelMixin:
             target_length=target_length,
             dtype=dtype,
             device=device,
+            min_dtype=min_dtype,
             batch_size=input_ids.shape[0],
             using_cache=past_seen_tokens > 0,
+            enable_bidirectional=enable_bidirectional,
+        )
+
+        super().forward(
+            input_ids=input_ids,
+            attention_mask=attention_mask,
+            seq_pos=seq_pos,
+            position_ids=position_ids,
+            past_key_values=past_key_values,
+            inputs_embeds=inputs_embeds,
+            use_cache=use_cache,
+            output_attentions=output_attentions,
+            output_hidden_states=output_hidden_states,
+            return_dict=return_dict,
+            coords=coords,
+            **kwargs,
         )
