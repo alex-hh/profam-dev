@@ -1,13 +1,15 @@
 """Attention mask processing workflow:
 
-
+TBH It might be better to write this as a model-specific wrapper rather than a general one.
+A lot of the attention handling is model-specific in HF, because of dependency on
+e.g. supported attention implementations.
 
 My assumption is that 4D mask needs to be shape (L_new, L_full) if using cache.
 """
+from typing import List, Optional
+
 import torch
-from transformers import LlamaModel
-from transformers.cache_utils import Cache, StaticCache
-from transformers.modeling_attn_mask_utils import AttentionMaskConverter
+from transformers.cache_utils import StaticCache
 
 
 # just an annotated copy of hf function
@@ -87,11 +89,16 @@ def _prepare_4d_causal_attention_mask_with_cache_position(
 
 def build_semi_causal_attention_mask(
     input_ids,
-    seq_struct_sep_token_id,
     sep_token_id,
     cache_position,
     last_sep_index,
     target_length,
+    dtype: torch.dtype,
+    device: torch.device,
+    min_dtype: float,
+    batch_size: int,
+    using_cache: bool,
+    attention_mask_2d: Optional[torch.Tensor] = None,
 ):
     """Create a 4D mask that is causal between sequences and non-causal within sequences.
 
@@ -109,12 +116,17 @@ def build_semi_causal_attention_mask(
     # c.f. https://github.com/huggingface/transformers/blob/main/src/transformers/models/llama/modeling_llama.py#L59
 
     # c.f. https://github.com/huggingface/transformers/blob/c35d2ccf5a5ebcab24a0b9da3cb2527b3ae565a0/src/transformers/modeling_attn_mask_utils.py#L23
-    assert not (input_ids == seq_struct_sep_token_id).any()
-
+    if attention_mask_2d is not None:
+        assert attention_mask_2d.ndim == 2
     causal_mask = _prepare_4d_causal_attention_mask_with_cache_position(
-        attention_mask=None,
+        attention_mask=attention_mask_2d,
         sequence_length=input_ids.shape[1],
         target_length=target_length,
+        dtype=dtype,
+        device=device,
+        min_dtype=min_dtype,
+        cache_position=cache_position,
+        batch_size=batch_size,
     )  # -inf at disallowed positions, 0. at allowed positions
 
     # if we're using cache, we need to know the index at which the current sequence starts (last_sep_index)
@@ -125,7 +137,7 @@ def build_semi_causal_attention_mask(
         last_sep_index = last_sep_index[0].item()
 
     if using_cache:
-        input_sequence_index = torch.zeros(bsz, target_length)
+        input_sequence_index = torch.zeros(batch_size, target_length)
         input_sequence_index[:, last_sep_index:cache_position] = 1
         input_sequence_index[:, cache_position:] = 1 + torch.cumsum(
             (input_ids == sep_token_id).float(), dim=-1
@@ -147,7 +159,7 @@ def build_semi_causal_attention_mask(
     return attention_mask
 
 
-class HybridCausalBidirectionalAttentionMaskingMixin:
+class HybridCausalBidirectionalAttentionMaskingLearnerMixin:
     def _init_forward_with_cache_kwargs(self, input_ids):
         # point is that we need to know the last sep index
         # (and the target length - but this can be inferred from the cache)
@@ -171,4 +183,85 @@ class HybridCausalBidirectionalAttentionMaskingMixin:
 
         # Get the max index for each sequence in the batch (which gives the last occurrence)
         last_sep_index = sep_indices.max(dim=1).values  # shape: (batch_size)
-        return {"last_sep_index": last_sep_index}
+        assert not (
+            input_ids == self.tokenizer.seq_struct_sep_token_id
+        ).any(), "interleaving not supported"
+        return {
+            "last_sep_index": last_sep_index,
+            "sep_token_for_attention_mask_id": self.tokenizer.sep_token_id,
+        }
+
+
+class HybridCausalBidirectionalAttentionMaskingModelMixin:
+    def forward(
+        self,
+        input_ids: torch.LongTensor,
+        attention_mask: Optional[torch.Tensor] = None,
+        seq_pos: Optional[torch.LongTensor] = None,  # added this line for PFLM
+        position_ids: Optional[torch.LongTensor] = None,
+        past_key_values: Optional[List[torch.FloatTensor]] = None,
+        inputs_embeds: Optional[torch.FloatTensor] = None,
+        use_cache: Optional[bool] = None,
+        output_attentions: Optional[bool] = None,
+        output_hidden_states: Optional[bool] = None,
+        return_dict: Optional[bool] = None,
+        coords: Optional[torch.FloatTensor] = None,
+        last_sep_index: Optional[torch.LongTensor] = None,
+        sep_token_for_attention_mask_id: Optional[int] = None,
+        cache_position: Optional[torch.LongTensor] = None,
+        **kwargs,  # e.g. labels
+    ):
+        assert sep_token_for_attention_mask_id is not None
+        if past_key_values is not None:
+            assert last_sep_index is not None
+
+        # compute cache_position.
+        # c.f. llama:
+        # TODO: may need to assert type of cache...
+        if cache_position is None:
+            past_seen_tokens = (
+                past_key_values.get_seq_length() if past_key_values is not None else 0
+            )
+            cache_position = torch.arange(
+                past_seen_tokens,
+                past_seen_tokens + inputs_embeds.shape[1],
+                device=inputs_embeds.device,
+            )
+
+        # TODO: check attention implementation...some of this code is attention implementation
+        # specific in e.g. llamamodel._update_causal_mask - which is why there's a whole separate function...
+
+        # For SDPA, when possible, we will rely on its `is_causal` argument instead of its `attn_mask` argument, in
+        # order to dispatch on Flash Attention 2. This feature is not compatible with static cache, as SDPA will fail
+        # to infer the attention mask.
+
+        # Q. is any of this model-specific?
+        past_seen_tokens = (
+            past_key_values.get_seq_length() if past_key_values is not None else 0
+        )
+        using_static_cache = isinstance(past_key_values, StaticCache)
+
+        # input tensor should be inputs embeds...a bit tricky...
+        dtype, device = input_tensor.dtype, input_tensor.device
+        min_dtype = torch.finfo(dtype).min
+        sequence_length = input_tensor.shape[1]
+        if using_static_cache:
+            target_length = past_key_values.get_max_length()
+        else:
+            target_length = (
+                attention_mask.shape[-1]
+                if isinstance(attention_mask, torch.Tensor)
+                else past_seen_tokens + sequence_length + 1
+            )
+
+        attention_mask = build_semi_causal_attention_mask(
+            input_ids,
+            sep_token_for_attention_mask_id,
+            cache_position=cache_position,
+            last_sep_index=last_sep_index,
+            target_length=target_length,
+            dtype=dtype,
+            device=device,
+            batch_size=input_ids.shape[0],
+            using_cache=past_seen_tokens > 0,
+        )
