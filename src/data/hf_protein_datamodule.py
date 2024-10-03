@@ -1,15 +1,13 @@
-import os
 from typing import Dict, List, Optional
 
 import torch
 from datasets import interleave_datasets
-from datasets.distributed import split_dataset_by_node
-from datasets.iterable_dataset import IterableDataset
+from datasets.iterable_datasets import IterableDataset
 from lightning import LightningDataModule
 from torch.utils.data import DataLoader
 
 from src.constants import DEFAULT_FEATURE_NAMES
-from src.data.dataset_builders import ProteinDatasetConfig, interleave_datasets
+from src.data.dataset_builders import ProteinDatasetConfig
 from src.data.utils import CustomDataCollator
 from src.utils.tokenizers import ProFamTokenizer
 
@@ -176,6 +174,9 @@ class ProteinDataModule(BaseProteinDataModule):
         self.val_dataset_builders = val_dataset_builders
 
     def setup(self, stage: Optional[str] = None) -> None:
+        raise NotImplementedError(
+            "TODO: handle epoch end behaviour - shuffling / repeating for both dataset types"
+        )
         if not self._is_setup:
             world_size = self.trainer.world_size
             rank = self.trainer.global_rank
@@ -281,6 +282,10 @@ class ProteinDataMixture(BaseProteinDataModule):
 
             assert len(train_datasets) > 0
             if len(train_datasets) > 1:
+                # need to shuffle after interleave for hf for example.
+                # for hf we want to use hf-specific interleaving code.
+                # for non-hf we need to be careful about shuffling at epoch end.
+                raise NotImplementedError("TODO: handle interleaving")
                 self.train_dataset = interleave_datasets(
                     train_datasets,
                     probabilities=train_data_weights,

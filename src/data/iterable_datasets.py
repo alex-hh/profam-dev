@@ -242,3 +242,34 @@ def split_dataset_by_node(
         files=files[::rank],
         buffer_size=buffer_size or dataset.buffer_size,
     )
+
+
+def interleave_datasets(
+    datasets: List[ShardedIterableDataset],
+    probabilities: List[float],
+    stopping_strategy: str = "all_exhausted",
+    seed: int = 42,
+):
+    """Interleaves multiple datasets."""
+    # TODO: see how interleave_datasets handles over-sampling: this will solve the issue of repeat/take
+    # TODO: see how interleave_datasets handles shuffling at the end of the epoch
+    # TODO: to handle shuffling and maintain a consistent API it might be best to return an InterleavedShardedIterableDataset
+    rng = np.random.default_rng(seed)
+    iterators = [iter(dataset) for dataset in datasets]
+    exhausted_datasets = [False] * len(datasets)
+    while True:
+        dataset_idx = rng.choice(len(datasets), p=probabilities)
+        try:
+            sample = next(iterators[dataset_idx])
+            yield sample
+        except StopIteration:
+            exhausted_datasets[dataset_idx] = True
+            if stopping_strategy == "all_exhausted":
+                if all(exhausted_datasets):
+                    break
+                else:
+                    raise NotImplementedError("TODO: repeat datasets")
+            else:
+                raise ValueError(
+                    f"Stopping strategy {stopping_strategy} not supported."
+                )
