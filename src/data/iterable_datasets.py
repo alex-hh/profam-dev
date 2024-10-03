@@ -1,7 +1,7 @@
 import copy
 import math
 from functools import partial
-from typing import Any, Callable, Dict, Iterator, List, Optional
+from typing import Any, Callable, Dict, Iterator, List, Literal, Optional
 
 import numpy as np
 import torch
@@ -66,6 +66,11 @@ class ShardedIterableDataset(torch.utils.data.IterableDataset):
         return self.clone(
             files=list(rng.permutation(self.files)), _should_shuffle=True, rng=rng
         )
+
+    def set_epoch(self, epoch: int):
+        """Sets the epoch for shuffling."""
+        # I think because we have an explicit rng and not just a seed we don't need to do anything
+        pass
 
     def __iter__(self):
         # c.f. https://pytorch.org/docs/stable/data.html#torch.utils.data.IterableDataset
@@ -247,10 +252,24 @@ def split_dataset_by_node(
 def interleave_datasets(
     datasets: List[ShardedIterableDataset],
     probabilities: List[float],
-    stopping_strategy: str = "all_exhausted",
+    stopping_strategy: Literal["first_exhausted", "all_exhausted"] = "all_exhausted",
     seed: int = 42,
 ):
-    """Interleaves multiple datasets."""
+    """Interleaves multiple datasets.
+
+    # the iterator is exhausted
+    if nexts[i] is False:
+        is_exhausted[i] = True
+        if self._state_dict:
+            self._state_dict["is_exhausted"][i] = True
+        # we reset it in case the stopping crtieria isn't met yet
+        nexts[i] = None
+        if self._state_dict:
+            self._state_dict["ex_iterables"][i] = self.ex_iterables[i]._init_state_dict()
+            self._state_dict["previous_states"][i] = None
+        iterators[i] = iter(self.ex_iterables[i])
+
+    """
     # TODO: see how interleave_datasets handles over-sampling: this will solve the issue of repeat/take
     # TODO: see how interleave_datasets handles shuffling at the end of the epoch
     # TODO: to handle shuffling and maintain a consistent API it might be best to return an InterleavedShardedIterableDataset
@@ -263,6 +282,8 @@ def interleave_datasets(
             sample = next(iterators[dataset_idx])
             yield sample
         except StopIteration:
+            if stopping_strategy == "first_exhausted":
+                break
             exhausted_datasets[dataset_idx] = True
             if stopping_strategy == "all_exhausted":
                 if all(exhausted_datasets):

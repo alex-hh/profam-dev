@@ -2,6 +2,7 @@ from typing import List, Optional
 
 from datasets import Dataset, IterableDataset
 from datasets.distributed import split_dataset_by_node
+from datasets.iterable_dataset import _BaseExamplesIterable
 
 from src.data.dataset_builders import (
     FileBasedProteinDatasetBuilder,

@@ -8,9 +8,9 @@ from torch.utils.data import DataLoader
 
 from src.constants import DEFAULT_FEATURE_NAMES
 from src.data.dataset_builders import ProteinDatasetConfig
+from src.data.iterable_datasets import ShardedIterableDataset
 from src.data.iterable_datasets import (
     interleave_datasets as interleave_iterable_datasets,
-    ShardedIterableDataset,
 )
 from src.data.utils import CustomDataCollator
 from src.utils.tokenizers import ProFamTokenizer
@@ -267,7 +267,9 @@ class BaseProteinDataMixture(BaseProteinDataModule):
         self.data_weights = data_weights
         self.val_dataset_batch_sizes = val_dataset_batch_sizes
 
-    def _build_datasets_for_mixture(self, shuffle: bool = False, dataset_type: Optional[Any] = None):
+    def _build_datasets_for_mixture(
+        self, shuffle: bool = False, dataset_type: Optional[Any] = None
+    ):
         train_datasets = []
         train_data_weights = []
         train_dataset_names = []
