@@ -1,7 +1,8 @@
+import math
 from typing import List, Optional
 
 import numpy as np
-from torch.utils.data import Dataset
+from torch.utils.data import Dataset, Sampler
 from transformers import DataCollatorForLanguageModeling
 
 from src.data.objects import StringObject
@@ -99,3 +100,24 @@ def subsample_fasta_lines(lines, n_lines, shuffle=True):
 def random_subsample(arr, n, seed: Optional[int] = None):
     rnd = np_random(seed)
     return rnd.choice(arr, min(n, len(arr)), replace=False)
+
+
+class ShuffledRepeatSampler(Sampler):
+    """
+    Repeat a dataset, by shuffling the indices on each complete iteration.
+    """
+
+    def __init__(self, dataset: Dataset, batch_size: int, num_repeats: int = 20):
+        self.dataset = dataset
+        self.batch_size = batch_size
+        self.num_repeats = num_repeats
+
+    def __iter__(self):
+        for _ in range(self.num_repeats):
+            indices = np.random.permutation(len(self.dataset))
+            for i in range(0, len(self.dataset), self.batch_size):
+                yield indices[i : i + self.batch_size]
+
+    def __len__(self) -> int:
+        # n batches x n repeats
+        return math.ceil(len(self.dataset) / self.batch_size) * self.num_repeats

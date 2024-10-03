@@ -169,7 +169,7 @@ class BaseCATHDatasetBuilder(BaseProteinDatasetBuilder):
         else:
             self.interleave_structure_sequence = False
         self.document_token = document_token
-        self.repeats = repeats
+        self.repeats = repeats  # TODO: dont really want to repeat like this because we'd get duplicates
         self.split_name = split_name
 
 

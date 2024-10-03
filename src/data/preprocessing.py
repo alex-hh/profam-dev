@@ -247,13 +247,14 @@ class ProteinDocumentPreprocessor:
                 if k in tensor_features:
                     example[k] = torch.tensor(v)
         elif "coords" in example:
+            pass
             # TODO: this seems to be pretty slow.
             # TODO: can we use Array3D etc to avoid issue?
             # https://discuss.huggingface.co/t/dataset-map-return-only-list-instead-torch-tensors/15767
-            example["coords"] = example["coords"].tolist()
-            example["coords_mask"] = example["coords_mask"].tolist()
-            if "interleaved_coords_mask" in example:
-                example["interleaved_coords_mask"] = example[
-                    "interleaved_coords_mask"
-                ].tolist()
+            # example["coords"] = example["coords"].tolist()
+            # example["coords_mask"] = example["coords_mask"].tolist()
+            # if "interleaved_coords_mask" in example:
+            #     example["interleaved_coords_mask"] = example[
+            #         "interleaved_coords_mask"
+            #     ].tolist()
         return example
