@@ -65,10 +65,18 @@ class FileBasedIterableDatasetBuilder(FileBasedProteinDatasetBuilder):
         shuffle_proteins_in_document: bool = True,
         feature_names: Optional[List[str]] = None,
     ):
+        # TODO: handle feature names - we need to remove any keys that aren't in feature_names
         dataset = dataset.filter(self.filter_fn, fn_kwargs={"tokenizer": tokenizer})
+
+        def wrapped_preprocess_example(example, **wrapped_kwargs):
+            example = self.preprocess_example(example, **wrapped_kwargs)
+            if feature_names:
+                example = {k: v for k, v in example.items() if k in feature_names}
+            return example
+
         if self.preprocessor is not None:
             dataset = dataset.map(
-                self.preprocess_examples,
+                wrapped_preprocess_example,
                 fn_kwargs={
                     "tokenizer": tokenizer,
                     "max_tokens_per_example": max_tokens_per_example,
@@ -80,9 +88,9 @@ class FileBasedIterableDatasetBuilder(FileBasedProteinDatasetBuilder):
     def split_by_node(
         self,
         dataset: ShardedIterableDataset,
-        num_nodes: int,
-        node_rank: int,
+        rank: int,
+        world_size: int,
         total_samples_per_node: int,
     ):
-        dataset = split_dataset_by_node(dataset, num_nodes, node_rank)
+        dataset = split_dataset_by_node(dataset, rank=rank, world_size=world_size)
         return dataset.take(total_samples_per_node, repeat_if_needed=True)

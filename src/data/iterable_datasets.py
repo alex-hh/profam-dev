@@ -218,22 +218,22 @@ class ParquetIterableDataset(ShardedIterableDataset):
 
 def split_dataset_by_node(
     dataset: ShardedIterableDataset,
-    num_nodes: int,
-    node_rank: int,
+    rank: int,
+    world_size: int,
     repeat_files_for_even_split: bool = False,
     buffer_size: Optional[int] = None,
 ):
     """Splits the dataset across nodes."""
     files = dataset.files
     num_files = len(files)
-    if num_files % num_nodes != 0:
+    if num_files % world_size != 0:
         if repeat_files_for_even_split:
             files = files * 3
-            files_per_node = math.ceil(num_files / num_nodes)
-            files = files[: files_per_node * num_nodes]
-            assert len(files) % num_nodes == 0
+            files_per_node = math.ceil(num_files / world_size)
+            files = files[: files_per_node * world_size]
+            assert len(files) % world_size == 0
 
     return dataset.clone(
-        files=files[::node_rank],
+        files=files[::rank],
         buffer_size=buffer_size or dataset.buffer_size,
     )

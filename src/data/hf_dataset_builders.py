@@ -1,7 +1,9 @@
 from typing import List, Optional
 
+from datasets import Dataset, IterableDataset
+from datasets.distributed import split_dataset_by_node
+
 from src.data.dataset_builders import (
-    Dataset,
     FileBasedProteinDatasetBuilder,
     ProteinDatasetConfig,
     load_dataset,
@@ -106,6 +108,7 @@ class MemoryMappedHFProteinDatasetBuilder(HFProteinDatasetBuilder):
         my_iterable_dataset = my_dataset.to_iterable_dataset(num_shards=1024)
         my_iterable_dataset.n_shards  # 1024
         """
+        assert isinstance(dataset, Dataset)
         dataset = dataset.filter(self.filter_fn, fn_kwargs={"tokenizer": tokenizer})
         if self.preprocessor is not None and not self.process_online:
             if dataset.column_names is not None:
@@ -130,13 +133,19 @@ class MemoryMappedHFProteinDatasetBuilder(HFProteinDatasetBuilder):
             raise NotImplementedError("Must implement online processing method")
         return dataset
 
+    def split_by_node(
+        self, dataset: Dataset, rank: int, world_size: int, total_samples_per_node: int
+    ):
+        # No-op for map-style datasets
+        return dataset
+
 
 # TODO: consider breaking out document building into a separate class
 # for re-use in pipelines
 class StreamedHFProteinDatasetBuilder(HFProteinDatasetBuilder):
     def process(
         self,
-        dataset: Dataset,
+        dataset: IterableDataset,
         tokenizer: ProFamTokenizer,
         max_tokens_per_example: Optional[int] = None,
         shuffle_proteins_in_document: bool = True,
@@ -147,6 +156,7 @@ class StreamedHFProteinDatasetBuilder(HFProteinDatasetBuilder):
 
         feature_names: names of features to keep
         """
+        assert isinstance(dataset, IterableDataset)
         dataset = self.filter(dataset, tokenizer)
         if self.preprocessor is not None:
             # Q. how does batched map interact with interleave datasets?
@@ -171,3 +181,17 @@ class StreamedHFProteinDatasetBuilder(HFProteinDatasetBuilder):
             # n.b. coords is returned as a list...
 
         return dataset
+
+    def split_by_node(
+        self,
+        dataset: IterableDataset,
+        rank: int,
+        world_size: int,
+        total_samples_per_node: int,
+    ):
+        assert isinstance(dataset, IterableDataset)
+        # TODO: implement: look at what happens after StopIteration in e.g. set_epoch as starting point
+        raise NotImplementedError(
+            "We need to write logic to support repeating data to avoid timeouts"
+        )
+        return split_dataset_by_node(dataset, rank=rank, world_size=world_size)
