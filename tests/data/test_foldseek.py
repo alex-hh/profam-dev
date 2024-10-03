@@ -8,7 +8,7 @@ import torch
 
 from src.constants import BASEDIR
 from src.data import preprocessing, transforms
-from src.data.datasets import ProteinDatasetConfig
+from src.data.dataset_builders import ProteinDatasetConfig
 from src.data.parquet import ParquetStructureDatasetBuilder
 from src.data.preprocessing import backbone_coords_from_example
 from src.data.utils import CustomDataCollator

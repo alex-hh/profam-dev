@@ -1,10 +1,18 @@
 from collections import defaultdict
-from typing import List, Optional
+from typing import Optional
 
 import numpy as np
 import pandas as pd
 
-from src.data.datasets import ProteinDatasetConfig, StreamedProteinDatasetBuilder
+from src.data.dataset_builders import ProteinDatasetConfig
+from src.data.hf_dataset_builders import (
+    HFProteinDatasetConfig,
+    StreamedHFProteinDatasetBuilder,
+)
+from src.data.iterable_dataset_builders import (
+    FileBasedIterableDatasetBuilder,
+    IterableProteinDatasetConfig,
+)
 from src.data.objects import Protein, ProteinDocument
 from src.data.preprocessing import (
     ProteinDocumentPreprocessor,
@@ -119,104 +127,35 @@ def filter_on_length(
         raise ValueError(f"Unknown length filter {filter_type}")
 
 
-class ParquetDatasetBuilder(StreamedProteinDatasetBuilder):
-    def __init__(
-        self,
-        name: str,
-        cfg: ProteinDatasetConfig,
-        preprocessor: Optional[ProteinDocumentPreprocessor] = None,
-        batched_map: bool = False,
-        map_batch_size: int = 100,
-        sequence_col: str = "sequences",
-        required_keys: Optional[List[str]] = None,
-        max_sequences_per_document: Optional[int] = None,
-        length_filter: Optional[str] = None,  # max_tokens, max_seq_pos
-    ):
-        super().__init__(
-            name=name,
-            cfg=cfg,
-            preprocessor=preprocessor,
-            batched_map=batched_map,
-            map_batch_size=map_batch_size,
-            required_keys=required_keys,
-            max_sequences_per_document=max_sequences_per_document,
-        )
-        if self.preprocessor is not None:
-            self.interleave_structure_sequence = (
-                self.preprocessor.interleave_structure_sequence
-            )
-        else:
-            self.interleave_structure_sequence = False
-        self.sequence_col = sequence_col
-        self.length_filter = length_filter
-
-    def build_documents(
-        self, examples, max_tokens: Optional[int] = None, shuffle: bool = True
-    ):
-        examples = super().build_documents(examples, max_tokens, shuffle)
-        return examples
-
-    def filter(
+class ParquetDatasetBuilderMixin:
+    def filter_fn(
         self,
         example,
-        min_sequences: Optional[int] = None,
-        holdout_identifiers: Optional[List[str]] = None,
-        tokenizer: ProFamTokenizer = None,
+        tokenizer: ProFamTokenizer,
     ):
-        super_filter = super().filter(
-            example,
-            min_sequences=min_sequences,
-            holdout_identifiers=holdout_identifiers,
-            tokenizer=tokenizer,
-        )
+        super_filter = super().filter_fn(example)
         if super_filter:
-            filter_num_seqs = len(example[self.sequence_col]) >= (min_sequences or 1)
+            filter_num_seqs = len(example[self.cfg.sequence_col]) >= (
+                self.cfg.min_sequences or 1
+            )
             # TODO: we need to be very careful with this!
             filter_identifier = (
-                holdout_identifiers is None
-                or example[self.cfg.identifier_col] not in holdout_identifiers
+                self.cfg.holdout_identifiers is None
+                or example[self.cfg.identifier_col] not in self.cfg.holdout_identifiers
             )
             length_filter = filter_on_length(
                 example,
-                filter_type=self.length_filter,
+                filter_type=self.cfg.length_filter,
                 max_tokens=None,
                 tokenizer=tokenizer,
-                sequence_col=self.sequence_col,
+                sequence_col=self.cfg.sequence_col,
                 interleave_structure_sequence=self.interleave_structure_sequence,
             )
             return filter_num_seqs and filter_identifier and length_filter
         return False
 
 
-class ParquetSequenceDatasetBuilder(ParquetDatasetBuilder):
-    def __init__(
-        self,
-        name: str,
-        cfg: ProteinDatasetConfig,
-        preprocessor: Optional[ProteinDocumentPreprocessor] = None,
-        batched_map: bool = False,
-        map_batch_size: int = 100,
-        sequence_col: str = "sequences",
-        length_filter: Optional[str] = None,  # max_tokens, max_seq_pos
-        infer_representative_from_identifier: bool = False,
-        sample_uniformly_from_col: Optional[
-            str
-        ] = None,  # for redundancy-aware sampling
-    ):
-        super().__init__(
-            name=name,
-            cfg=cfg,
-            preprocessor=preprocessor,
-            batched_map=batched_map,
-            map_batch_size=map_batch_size,
-            sequence_col=sequence_col,
-            required_keys=[sequence_col],
-            length_filter=length_filter,
-        )
-        self.infer_representative_from_identifier = infer_representative_from_identifier
-        self.infer_representative_from_identifier = infer_representative_from_identifier
-        self.sample_uniformly_from_col = sample_uniformly_from_col
-
+class ParquetSequenceBuilderMixin:
     @staticmethod
     def build_document(
         example,
@@ -259,48 +198,55 @@ class ParquetSequenceDatasetBuilder(ParquetDatasetBuilder):
             example,
             max_tokens=max_tokens,
             shuffle=shuffle,
-            max_sequences=self.max_sequences_per_document,
-            sequence_col=self.sequence_col,
+            max_sequences=self.cfg.max_sequences_per_document,
+            sequence_col=self.cfg.sequence_col,
             identifier_col=self.cfg.identifier_col,
-            infer_representative_from_identifier=self.infer_representative_from_identifier,
+            infer_representative_from_identifier=self.cfg.infer_representative_from_identifier,
         )
         proteins.identifier = self.name + "/" + proteins.identifier
         return proteins
 
 
-class ParquetStructureDatasetBuilder(StreamedProteinDatasetBuilder):
+class ParquetSequenceHFDatasetBuilder(
+    ParquetSequenceBuilderMixin, StreamedHFProteinDatasetBuilder
+):
     def __init__(
         self,
         name: str,
-        cfg: ProteinDatasetConfig,
+        cfg: HFProteinDatasetConfig,
         preprocessor: Optional[ProteinDocumentPreprocessor] = None,
-        batched_map: bool = False,
-        map_batch_size: int = 100,
-        sequence_col: str = "sequences",
-        structure_tokens_col: Optional[str] = None,
-        infer_representative_from_identifier: bool = False,
-        minimum_mean_plddt: Optional[float] = None,
-        length_filter: Optional[str] = None,  # max_tokens, max_seq_pos
-        sample_uniformly_from_col: Optional[
-            str
-        ] = None,  # for redundancy-aware sampling
     ):
         super().__init__(
             name=name,
             cfg=cfg,
             preprocessor=preprocessor,
-            batched_map=batched_map,
-            map_batch_size=map_batch_size,
-            required_keys=[sequence_col, structure_tokens_col]
-            if structure_tokens_col is not None
-            else [sequence_col],
+            required_keys=[cfg.sequence_col],
         )
-        self.sequence_col = sequence_col
-        self.structure_tokens_col = structure_tokens_col
-        self.infer_representative_from_identifier = infer_representative_from_identifier
-        self.sample_uniformly_from_col = sample_uniformly_from_col
-        self.minimum_mean_plddt = minimum_mean_plddt
-        self.length_filter = length_filter
+
+
+class ParquetSequenceIterableDatasetBuilder(
+    ParquetSequenceBuilderMixin, FileBasedIterableDatasetBuilder
+):
+    def __init__(
+        self,
+        name: str,
+        cfg: IterableProteinDatasetConfig,
+        preprocessor: Optional[ProteinDocumentPreprocessor] = None,
+    ):
+        super().__init__(
+            name=name,
+            cfg=cfg,
+            preprocessor=preprocessor,
+            required_keys=[cfg.sequence_col],
+        )
+
+
+class ParquetStructureBuilderMixin:
+
+    name: str
+    cfg: ProteinDatasetConfig
+    sample_uniformly_from_col: Optional[str]
+    minimum_mean_plddt: Optional[float]
 
     @staticmethod
     def build_document(
@@ -379,6 +325,21 @@ class ParquetStructureDatasetBuilder(StreamedProteinDatasetBuilder):
             identifier=example[identifier_col],
         )
 
+    def filter_fn(self, example):
+        super_filter = super().filter_fn(example)
+        if super_filter:
+            if (
+                self.cfg.structure_tokens_col is not None
+                and example[self.cfg.structure_tokens_col] is None
+            ):
+                return False
+            if self.minimum_mean_plddt is not None:
+                mean_plddt = np.mean([np.mean(plddt) for plddt in example["plddts"]])
+                filter_plddt = mean_plddt >= self.minimum_mean_plddt
+                return filter_plddt
+            return True
+        return False
+
     def _build_document(
         self,
         example,
@@ -389,40 +350,62 @@ class ParquetStructureDatasetBuilder(StreamedProteinDatasetBuilder):
             example,
             max_tokens=max_tokens,
             shuffle=shuffle,
-            max_sequences=self.max_sequences_per_document,
+            max_sequences=self.cfg.max_sequences_per_document,
             sample_uniformly_from_col=self.sample_uniformly_from_col,
-            structure_tokens_col=self.structure_tokens_col,
-            sequence_col=self.sequence_col,
+            structure_tokens_col=self.cfg.structure_tokens_col,
+            sequence_col=self.cfg.sequence_col,
             identifier_col=self.cfg.identifier_col,
-            infer_representative_from_identifier=self.infer_representative_from_identifier,
+            infer_representative_from_identifier=self.cfg.infer_representative_from_identifier,
         )
         proteins.identifier = self.name + "/" + proteins.identifier
         return proteins
 
-    # TODO: write a test for this
-    def filter(
+
+class ParquetStructureHFDatasetBuilder(
+    ParquetStructureBuilderMixin, StreamedHFProteinDatasetBuilder
+):
+    def __init__(
         self,
-        example,
-        min_sequences: Optional[int] = None,
-        holdout_identifiers: Optional[List[str]] = None,
-        tokenizer: ProFamTokenizer = None,
+        name: str,
+        cfg: HFProteinDatasetConfig,
+        preprocessor: Optional[ProteinDocumentPreprocessor] = None,
+        minimum_mean_plddt: Optional[float] = None,
+        sample_uniformly_from_col: Optional[
+            str
+        ] = None,  # for redundancy-aware sampling
     ):
-        super_filter = super().filter(
-            example,
-            min_sequences=min_sequences,
-            holdout_identifiers=holdout_identifiers,
-            tokenizer=tokenizer,
+        super().__init__(
+            name=name,
+            cfg=cfg,
+            preprocessor=preprocessor,
+            required_keys=[cfg.sequence_col, cfg.structure_tokens_col]
+            if cfg.structure_tokens_col is not None
+            else [cfg.sequence_col],
         )
-        if (
-            self.structure_tokens_col is not None
-            and example[self.structure_tokens_col] is None
-        ):
-            return False
-        if super_filter and self.minimum_mean_plddt is not None:
-            if "plddts" in example:
-                mean_plddt = np.mean([np.mean(plddt) for plddt in example["plddts"]])
-                filter_plddt = mean_plddt >= (self.cfg.minimum_mean_plddt or 0.0)
-                return filter_plddt
-            else:
-                return True
-        return super_filter
+        self.sample_uniformly_from_col = sample_uniformly_from_col
+        self.minimum_mean_plddt = minimum_mean_plddt
+
+
+class ParquetStructureIterableDatasetBuilder(
+    ParquetStructureBuilderMixin, FileBasedIterableDatasetBuilder
+):
+    def __init__(
+        self,
+        name: str,
+        cfg: ProteinDatasetConfig,
+        preprocessor: Optional[ProteinDocumentPreprocessor] = None,
+        minimum_mean_plddt: Optional[float] = None,
+        sample_uniformly_from_col: Optional[
+            str
+        ] = None,  # for redundancy-aware sampling
+    ):
+        super().__init__(
+            name=name,
+            cfg=cfg,
+            preprocessor=preprocessor,
+            required_keys=[cfg.sequence_col, cfg.structure_tokens_col]
+            if cfg.structure_tokens_col is not None
+            else [cfg.sequence_col],
+        )
+        self.minimum_mean_plddt = minimum_mean_plddt
+        self.sample_uniformly_from_col = sample_uniformly_from_col

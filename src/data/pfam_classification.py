@@ -26,9 +26,9 @@ from functools import partial
 from typing import List
 
 import torch
-from datasets import Dataset
 
 import src.data.utils as data_utils
+from src.data.dataset_builders import Dataset
 from src.data.family_classification import family_columns
 from src.data.objects import ProteinDocument
 from src.data.preprocessing import PreprocessingConfig, preprocess_protein_sequences

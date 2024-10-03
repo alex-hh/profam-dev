@@ -4,11 +4,10 @@ import re
 from typing import List, Optional
 
 import pandas as pd
-from datasets import Dataset
 from transformers import PreTrainedTokenizerFast
 
 from src.data import transforms
-from src.data.datasets import BaseProteinDatasetBuilder
+from src.data.dataset_builders import BaseProteinDatasetBuilder, Dataset
 from src.data.objects import ProteinDocument
 from src.data.transforms import sample_to_max_tokens
 from src.sequence import fasta

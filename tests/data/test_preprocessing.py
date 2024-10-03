@@ -5,7 +5,7 @@ import os
 import pytest
 
 from src.constants import BASEDIR
-from src.data.datasets import ProteinDatasetConfig, build_documents_helper
+from src.data.dataset_builders import ProteinDatasetConfig, build_documents_helper
 from src.data.parquet import ParquetStructureDatasetBuilder
 from src.data.utils import examples_list_to_dict
 

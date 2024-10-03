@@ -6,10 +6,14 @@ from typing import List, Optional
 import numpy as np
 import torch
 import tqdm
-from datasets import Dataset, concatenate_datasets, load_dataset
 
 from src import constants
-from src.data.datasets import BaseProteinDatasetBuilder
+from src.data.dataset_builders import (
+    BaseProteinDatasetBuilder,
+    Dataset,
+    concatenate_datasets,
+    load_dataset,
+)
 from src.data.objects import Protein, ProteinDocument
 from src.data.preprocessing import ProteinDocumentPreprocessor
 from src.utils.tokenizers import ProFamTokenizer
@@ -222,7 +226,7 @@ class CATHTorchDatasetBuilder(BaseCATHDatasetBuilder):
         return ListDataset(processed_dataset)
 
 
-class CATHHFDatasetBuilder(BaseProteinDatasetBuilder):
+class CATHHFDatasetBuilder(BaseCATHDatasetBuilder):
     def __init__(
         self,
         name: str,

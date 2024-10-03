@@ -5,7 +5,10 @@ import datasets
 import torch
 
 from src.constants import BASEDIR
-from src.data.datasets import ProteinDatasetConfig, StreamedProteinDatasetBuilder
+from src.data.dataset_builders import (
+    ProteinDatasetConfig,
+    StreamedProteinDatasetBuilder,
+)
 from src.data.preprocessing import PreprocessingConfig, ProteinDocumentPreprocessor
 from src.utils.tokenizers import ProFamTokenizer
 

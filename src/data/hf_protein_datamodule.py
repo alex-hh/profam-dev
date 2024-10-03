@@ -1,14 +1,13 @@
 import os
 from typing import Dict, List, Optional
 
-from datasets import interleave_datasets
 from datasets.distributed import split_dataset_by_node
 from datasets.iterable_dataset import Dataset, IterableDataset
 from lightning import LightningDataModule
 from torch.utils.data import DataLoader
 
 from src.constants import DEFAULT_FEATURE_NAMES
-from src.data.datasets import ProteinDatasetConfig
+from src.data.dataset_builders import ProteinDatasetConfig, interleave_datasets
 from src.data.utils import CustomDataCollator
 from src.utils.tokenizers import ProFamTokenizer
 

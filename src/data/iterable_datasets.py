@@ -1,11 +1,12 @@
 import copy
 import math
+from functools import partial
 from typing import Any, Callable, Dict, Iterator, List, Optional
 
 import numpy as np
 import torch
-from datasets import Dataset
 
+from src.data.dataset_builders import Dataset
 from src.data.utils import examples_to_list_of_dicts
 
 
@@ -103,15 +104,19 @@ class ShardedIterableDataset(torch.utils.data.IterableDataset):
         """Loads a shard of the dataset from a file."""
         raise NotImplementedError("This method must be implemented by a subclass.")
 
-    def filter(self, filter_fn: Callable):
+    def filter(self, filter_fn: Callable, fn_kwargs: Optional[Dict[str, Any]] = None):
         """Filters the dataset using a filter function."""
+        if fn_kwargs is not None:
+            filter_fn = partial(filter_fn, **fn_kwargs)
         return self.clone(filter_fn=filter_fn)
 
-    def map(self, transform_fn: Callable):
+    def map(self, transform_fn: Callable, fn_kwargs: Optional[Dict[str, Any]] = None):
         """Transforms the dataset on the fly using a transform function.
 
         Equivalent to hf IterableDataset.map
         """
+        if fn_kwargs is not None:
+            transform_fn = partial(transform_fn, **fn_kwargs)
         return self.clone(transform_fn=transform_fn)
 
     def take(
