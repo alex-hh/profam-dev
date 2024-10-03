@@ -1,7 +1,8 @@
 import os
 from typing import Dict, List, Optional
 
-from datasets import concatenate_datasets, interleave_datasets
+import torch
+from datasets import interleave_datasets
 from datasets.distributed import split_dataset_by_node
 from datasets.iterable_dataset import IterableDataset
 from lightning import LightningDataModule
@@ -13,52 +14,32 @@ from src.data.utils import CustomDataCollator
 from src.utils.tokenizers import ProFamTokenizer
 
 
-class ProteinDataModule(LightningDataModule):
-    """Data module for single dataset training."""
-
-    pass
-
-
-class ProteinDataMixture(LightningDataModule):
-    """Data module for training on mixture of datasets.
-
-    total_num_train_samples: estimate of total number of samples across all datasets
-        (because of on-the-fly filtering, may not be exact). used to ensure the
-        same number of samples are seen on each device when using distributed
-        training. If the dataset on a given device has fewer than total_num_train_samples
-        samples, it will be repeated to ensure the same number of samples are seen
-        on each device. However total_num_train_samples must be no greater than twice
-        the number of samples on any single device. TODO: figure out some way of
-        raising an error if this is exceeded.
-    """
+class BaseProteinDataModule(LightningDataModule):
+    """Base class for protein data modules."""
 
     def __init__(
         self,
-        dataset_builders: Dict[str, ProteinDatasetConfig],
-        data_weights: Dict[str, float],
         tokenizer: ProFamTokenizer,
         data_dir: str,
-        val_dataset_batch_sizes: Dict[str, int],
         batch_size: int = 8,
         max_tokens: int = 8192,
         num_workers: Optional[int] = None,
         shuffle: bool = True,
         ignore_gaps: bool = False,
-        total_num_train_samples: Optional[int] = None,
         max_train_samples: Optional[int] = None,
+        seed: int = 42,
         feature_names: Optional[List[str]] = None,
+        val_dataset_batch_sizes: Optional[Dict[str, int]] = None,
     ):
         super().__init__()
-        self.dataset_builders = dataset_builders
-        self.data_weights = data_weights
-        self.batch_size = batch_size
+        self.tokenizer = tokenizer
         self.data_dir = data_dir
+        self.batch_size = batch_size
         self.val_dataset_batch_sizes = val_dataset_batch_sizes
         print("Val dataset batch sizes", self.val_dataset_batch_sizes)
         self.num_workers = num_workers
         self.max_tokens = max_tokens
         self.shuffle = shuffle
-        self.tokenizer = tokenizer
         # N.B. feature names only needs to be applied for training
         # i.e. to standardise features across interleaved datasets
         self.feature_names = feature_names or DEFAULT_FEATURE_NAMES
@@ -76,182 +57,47 @@ class ProteinDataMixture(LightningDataModule):
         )
         self._is_setup = False
         self.max_train_samples = max_train_samples
-        self.total_num_train_samples = total_num_train_samples
+        self.seed = seed
 
-    def setup(self, stage: Optional[str] = None) -> None:
-        # happens on every gpu
-        if not self._is_setup:
-            train_datasets = []
-            train_data_weights = []
-            train_dataset_names = []
-            world_size = self.trainer.world_size
-            print("World size", world_size)
-            for data_key, dataset_builder in self.dataset_builders.items():
+    def _build_dataset(
+        self,
+        dataset_builder: ProteinDatasetConfig,
+        rank: int,
+        world_size: int,
+        shuffle: bool = False,
+        seed: int = 42,
+    ):
+        dataset = dataset_builder.load(
+            data_dir=self.data_dir,
+            world_size=self.trainer.world_size,
+            verbose=False,
+        )
+        dataset = dataset_builder.process(
+            dataset,
+            tokenizer=self.tokenizer,
+            max_tokens_per_example=self.max_tokens,
+            shuffle_proteins_in_document=self.shuffle,
+            feature_names=self.feature_names,
+        )
+        if shuffle:
+            # HF iterable datasets have to be shuffled in same way
+            # in general we should shuffle in same way across nodes to ensure consistency when splitting across nodes
+            if isinstance(dataset, IterableDataset):
+                # HF IterableDataset will partition shards across nodes only if n_shards % world_size == 0
+                dataset = dataset.shuffle(
+                    seed=seed, buffer_size=dataset_builder.cfg.shuffle_buffer_size
+                )
                 assert (
-                    dataset_builder.name == data_key
-                ), f"Dataset builder name {dataset_builder.name} must match data key {data_key}"
-                if data_key not in self.val_dataset_batch_sizes:
-                    dataset = dataset_builder.load(
-                        data_dir=self.data_dir,
-                        world_size=world_size,
-                        verbose=False,
-                    )
-                    dataset = dataset_builder.process(
-                        dataset,
-                        tokenizer=self.tokenizer,
-                        max_tokens_per_example=self.max_tokens,
-                        shuffle_proteins_in_document=self.shuffle,
-                        feature_names=self.feature_names,
-                    )
-                    # unclear how to get a sharded dataset for use with num workers?
-                    # actually when using data_files n_shards is equal to n_files
-                    # https://huggingface.co/docs/datasets/about_mapstyle_vs_iterable
-                    # https://huggingface.co/docs/datasets/v2.20.0/en/package_reference/main_classes#datasets.Dataset.to_iterable_dataset
-                    # https://github.com/huggingface/datasets/pull/5735
-                    print(
-                        f"Dataset {data_key} keys in example datapoint",
-                        list(next(iter(dataset)).keys())
-                        if isinstance(dataset, IterableDataset)
-                        else list(dataset[0].keys()),
-                    )
-                    train_datasets.append(dataset)
-                    # TODO: we could also shuffle individual datasets here - is there a reason we might want to?
-                    # https://github.com/huggingface/datasets/issues/6623#issuecomment-2367769573 c.f. currently wont aßffect interleave anyways
-                    train_data_weights.append(self.data_weights[data_key])
-                    train_dataset_names.append(data_key)
-            train_data_weights = [
-                w / sum(train_data_weights) for w in train_data_weights
-            ]
-
-            assert len(train_datasets) > 0
-            if len(train_datasets) > 1:
-                self.train_dataset = interleave_datasets(
-                    train_datasets,
-                    probabilities=train_data_weights,
-                    stopping_strategy="all_exhausted",
-                    split="train",
-                    seed=42,
-                )
+                    dataset.n_shards % world_size == 0
+                ), "For efficiency during training, we expect n_shards % world_size == 0"
             else:
-                self.train_dataset = train_datasets[0]
+                dataset = dataset.shuffle(seed=seed)
 
-            if isinstance(self.train_dataset, IterableDataset):
-                # c.f. iterable dataset examples...
-                # will shuffle the shards order and use a shuffle buffer when you start iterating
-                # n.b. set_epoch is required in order for shuffling to be correctly randomised
-                # - this is handled by ShuffleCallback
-                # TODO: configure seed - although non-null seed prob important for ddp?
-                # or does split_dataset_by_node synchronise the state of the data?
-                # no - seeding is required. in face an error will be raised if not.
-                # split dataset by node sets distributed config.
-                # https://github.com/huggingface/datasets/blob/2eb4edb97e1a6af2ea62738ec58afbd3812fc66e/src/datasets/iterable_dataset.py#L1707
-                self.train_dataset = self.train_dataset.shuffle(
-                    buffer_size=1000, seed=42
-                )
-                print("Num shards", self.train_dataset.n_shards)
-                if self.num_workers is None:
-                    self.num_workers = min(os.cpu_count(), self.train_dataset.n_shards)
-                    print(f"Using {self.num_workers} workers for data loading")
-                # TODO: verify that non-iterable datasets are split automatically (e.g. by lightning...)
-                if world_size > 1:
-                    assert (
-                        self.train_dataset.n_shards % world_size == 0
-                    )  # handled in load_protein_dataset
-                    # If the dataset has a number of shards that is a factor of world_size (i.e. if
-                    # dataset.n_shards % world_size == 0), then the shards are evenly assigned across
-                    # the nodes, which is the most optimized. Otherwise, each node keeps 1 example out of
-                    # world_size, skipping the other examples.
-                    # https://huggingface.co/docs/datasets/en/package_reference/main_classes#datasets.distributed.split_dataset_by_node
-                    self.train_dataset = split_dataset_by_node(
-                        self.train_dataset,
-                        rank=self.trainer.global_rank,
-                        world_size=world_size,
-                    )
-                    if self.total_num_train_samples is not None:
-                        assert (
-                            self.max_train_samples is None
-                        ), "Cannot set both total_num_train_samples and max_train_samples"
-                        print(
-                            f"Using {self.total_num_train_samples//world_size} samples for training on each device"
-                        )
-                        self.max_train_samples = (
-                            self.total_num_train_samples // world_size
-                        )
-                    # assert (
-                    #     self.max_train_samples is not None
-                    # ), "max_train_samples or total_num_train_samples must be set for distributed training"
-                    if self.max_train_samples is None:
-                        print("Warning: world size > 1 but max_train_samples not set - likely to cause timeout")
-                    else:
-                        print(
-                            f"Using {self.max_train_samples} samples for training on each device"
-                        )
-                        # in case we have fewer samples than we want on some devices, we repeat the dataset (post shuffle)
-                        # https://github.com/huggingface/datasets/issues/6623#issuecomment-2377741298
-                        # TODO: Main question is what happens when set_epoch is called - do we just shuffle the individual
-                        # datasets rather than the concatenated dataset?
-                        # perhaps we could test similar to https://github.com/huggingface/datasets/issues/7156
-                        self.train_dataset = concatenate_datasets(
-                            [self.train_dataset] * 2
-                        )
-                elif self.total_num_train_samples is None:
-                    print(
-                        "Warning: total_num_train_samples not needed for world size 1 and will be ignored"
-                    )
-            else:
-                if self.num_workers is None:
-                    self.num_workers = os.cpu_count()
-                # unnecessary and could slow down in memory datasets
-                # self.train_dataset = self.train_dataset.shuffle(seed=42)
-                if self.total_num_train_samples is not None:
-                    print(
-                        "Warning: total_num_train_samples not needed for non iterable datasets and will be ignored"
-                    )
-            if self.max_train_samples is not None:
-                self.train_dataset = self.train_dataset.take(self.max_train_samples)
-
-            self.val_datasets = []
-            self.val_dataset_names = []
-            for v_ds_name, val_batch_size in self.val_dataset_batch_sizes.items():
-                if int(val_batch_size) > 1:
-                    print(
-                        "Warning: val_batch_size > 1 will not work for scoring validations (fine for standard val datasets)"
-                    )
-                dataset_builder = self.dataset_builders[v_ds_name]
-                assert (
-                    dataset_builder.name == v_ds_name
-                ), f"Dataset builder name {dataset_builder.name} must match data key {v_ds_name}"
-                dataset = dataset_builder.load(
-                    data_dir=self.data_dir,
-                    world_size=world_size,
-                    verbose=False,
-                )
-                dataset = dataset_builder.process(
-                    dataset,
-                    tokenizer=self.tokenizer,
-                    max_tokens_per_example=self.max_tokens,
-                    shuffle_proteins_in_document=self.shuffle,
-                    feature_names=self.feature_names,
-                )
-                if world_size > 1:
-                    # https://github.com/huggingface/datasets/issues/6623
-                    assert 8 % world_size == 0, (
-                        f"HACK: To ensure consistent val we are currently hard-coding world_size=8 for val in"
-                        f"load_protein_dataset to ensure n_shards % 8 == 0"
-                        f"This will produce consistent val datasets for world sizes that are factors of 8."
-                    )
-                    assert (
-                        dataset.n_shards % world_size == 0 and dataset.n_shards % 8 == 0
-                    )
-                    dataset = split_dataset_by_node(
-                        dataset,
-                        rank=self.trainer.global_rank,
-                        world_size=world_size,
-                    )
-                self.val_datasets.append(dataset)
-                self.val_dataset_names.append(v_ds_name)
-
-            self._is_setup = True
+        if world_size > 1:
+            dataset = dataset_builder.split_by_node(
+                dataset, rank=rank, world_size=world_size
+            )
+        return dataset
 
     def train_dataloader(self) -> List[DataLoader]:
         return DataLoader(
@@ -290,3 +136,185 @@ class ProteinDataMixture(LightningDataModule):
             )
         ]
         return loaders
+
+
+class ProteinDataModule(BaseProteinDataModule):
+    """Data module for single dataset training."""
+
+    def __init__(
+        self,
+        dataset_builder: ProteinDatasetConfig,
+        tokenizer: ProFamTokenizer,
+        data_dir: str,
+        batch_size: int = 8,
+        max_tokens: int = 8192,
+        seed: int = 42,
+        num_workers: Optional[int] = None,
+        shuffle: bool = True,
+        ignore_gaps: bool = False,
+        max_train_samples: Optional[int] = None,
+        feature_names: Optional[List[str]] = None,
+        total_num_train_samples: Optional[int] = None,
+        val_dataset_batch_sizes: Optional[Dict[str, int]] = None,
+        val_dataset_builders: Optional[Dict[str, ProteinDatasetConfig]] = None,
+    ):
+        super().__init__(
+            tokenizer=tokenizer,
+            data_dir=data_dir,
+            batch_size=batch_size,
+            max_tokens=max_tokens,
+            num_workers=num_workers,
+            shuffle=shuffle,
+            ignore_gaps=ignore_gaps,
+            max_train_samples=max_train_samples,
+            feature_names=feature_names,
+            total_num_train_samples=total_num_train_samples,
+            seed=seed,
+        )
+        self.dataset_builder = dataset_builder
+        self.val_dataset_batch_sizes = val_dataset_batch_sizes
+        self.val_dataset_builders = val_dataset_builders
+
+    def setup(self, stage: Optional[str] = None) -> None:
+        if not self._is_setup:
+            world_size = self.trainer.world_size
+            rank = self.trainer.global_rank
+            self.train_dataset = self._build_dataset(
+                self.dataset_builder,
+                rank=rank,
+                world_size=world_size,
+                shuffle=self.shuffle,
+                seed=self.seed,
+            )
+            self.val_datasets = [
+                self._build_dataset(
+                    builder, rank=rank, world_size=world_size, shuffle=False
+                )
+                for builder in self.val_dataset_builders.values()
+            ]
+            self._is_setup = True
+
+
+class ProteinDataMixture(BaseProteinDataModule):
+    """Data module for training on mixture of datasets.
+
+    total_num_train_samples: estimate of total number of samples across all datasets
+        (because of on-the-fly filtering, may not be exact). used to ensure the
+        same number of samples are seen on each device when using distributed
+        training. If the dataset on a given device has fewer than total_num_train_samples
+        samples, it will be repeated to ensure the same number of samples are seen
+        on each device. However total_num_train_samples must be no greater than twice
+        the number of samples on any single device. TODO: figure out some way of
+        raising an error if this is exceeded.
+    """
+
+    def __init__(
+        self,
+        dataset_builders: Dict[str, ProteinDatasetConfig],
+        data_weights: Dict[str, float],
+        tokenizer: ProFamTokenizer,
+        data_dir: str,
+        val_dataset_batch_sizes: Dict[str, int],
+        batch_size: int = 8,
+        max_tokens: int = 8192,
+        num_workers: Optional[int] = None,
+        shuffle: bool = True,
+        ignore_gaps: bool = False,
+        max_train_samples: Optional[int] = None,
+        feature_names: Optional[List[str]] = None,
+    ):
+        super().__init__(
+            tokenizer=tokenizer,
+            data_dir=data_dir,
+            batch_size=batch_size,
+            max_tokens=max_tokens,
+            num_workers=num_workers,
+            shuffle=shuffle,
+            ignore_gaps=ignore_gaps,
+            max_train_samples=max_train_samples,
+            feature_names=feature_names,
+        )
+        self.dataset_builders = dataset_builders
+        self.data_weights = data_weights
+        self.val_dataset_batch_sizes = val_dataset_batch_sizes
+
+    def setup(self, stage: Optional[str] = None) -> None:
+        # happens on every gpu
+        if not self._is_setup:
+            train_datasets = []
+            train_data_weights = []
+            train_dataset_names = []
+            world_size = self.trainer.world_size
+            rank = self.trainer.global_rank
+            print("World size", world_size)
+            for data_key, dataset_builder in self.dataset_builders.items():
+                assert (
+                    dataset_builder.name == data_key
+                ), f"Dataset builder name {dataset_builder.name} must match data key {data_key}"
+                if data_key not in self.val_dataset_batch_sizes:
+                    # we could split individual datasets if we knew individual dataset sizes
+                    dataset = self._build_dataset(
+                        dataset_builder,
+                        rank=rank,
+                        world_size=world_size,
+                        shuffle=self.shuffle,
+                        seed=self.seed,
+                    )
+                    assert isinstance(dataset, IterableDataset) or isinstance(
+                        dataset, torch.utils.data.IterableDataset
+                    ), "Only iterable datasets supported in ProteinDataMixture"
+                    print(
+                        f"Dataset {data_key} keys in example datapoint",
+                        list(next(iter(dataset)).keys())
+                        if isinstance(dataset, IterableDataset)
+                        else list(dataset[0].keys()),
+                    )
+                    train_datasets.append(dataset)
+                    # TODO: we could also shuffle individual datasets here - is there a reason we might want to?
+                    # https://github.com/huggingface/datasets/issues/6623#issuecomment-2367769573 c.f. currently wont aßffect interleave anyways
+                    train_data_weights.append(self.data_weights[data_key])
+                    train_dataset_names.append(data_key)
+
+            train_data_weights = [
+                w / sum(train_data_weights) for w in train_data_weights
+            ]
+
+            assert len(train_datasets) > 0
+            if len(train_datasets) > 1:
+                self.train_dataset = interleave_datasets(
+                    train_datasets,
+                    probabilities=train_data_weights,
+                    stopping_strategy="all_exhausted",
+                    split="train",
+                    seed=42,
+                )
+            else:
+                self.train_dataset = train_datasets[0]
+
+            self.val_datasets = []
+            self.val_dataset_names = []
+            for v_ds_name, val_batch_size in self.val_dataset_batch_sizes.items():
+                if int(val_batch_size) > 1:
+                    print(
+                        "Warning: val_batch_size > 1 will not work for scoring validations (fine for standard val datasets)"
+                    )
+                dataset_builder = self.dataset_builders[v_ds_name]
+                assert (
+                    dataset_builder.name == v_ds_name
+                ), f"Dataset builder name {dataset_builder.name} must match data key {v_ds_name}"
+
+                raise NotImplementedError(
+                    "TODO: ensure consistent val datasets in distributed setting"
+                )
+                # https://github.com/alex-hh/profam/blob/9d1967072beb098a60c1c90955ac46f92cdad813/src/data/hf_protein_datamodule.py#L245
+                dataset = self._build_dataset(
+                    dataset_builder,
+                    rank=rank,
+                    world_size=world_size,
+                    shuffle=False,
+                    seed=self.seed,
+                )
+                self.val_datasets.append(dataset)
+                self.val_dataset_names.append(v_ds_name)
+
+            self._is_setup = True
