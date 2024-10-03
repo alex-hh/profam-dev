@@ -32,6 +32,7 @@ class ShardedIterableDataset(torch.utils.data.IterableDataset):
         shuffle_on_repeat: bool = False,
         _should_shuffle: bool = False,
         stop_iterating_after_num_samples: Optional[int] = None,
+        rng: Optional[np.random.Generator] = None,
     ):
         self.files = files
         self.buffer_size = buffer_size
@@ -41,6 +42,7 @@ class ShardedIterableDataset(torch.utils.data.IterableDataset):
         self.shuffle_on_repeat = shuffle_on_repeat
         self._should_shuffle = _should_shuffle
         self.stop_iterating_after_num_samples = stop_iterating_after_num_samples
+        self.rng = rng or np.random.default_rng()
 
     def clone(self, **kwargs):
         return ShardedIterableDataset(
@@ -55,12 +57,14 @@ class ShardedIterableDataset(torch.utils.data.IterableDataset):
                 "stop_iterating_after_num_samples",
                 self.stop_iterating_after_num_samples,
             ),
+            rng=kwargs.get("rng", self.rng),
         )
 
-    def shuffle(self):
+    def shuffle(self, seed: int):
         """Shuffles the dataset."""
+        rng = np.random.default_rng(seed)
         return self.clone(
-            files=list(np.random.permutation(self.files)), _should_shuffle=True
+            files=list(rng.permutation(self.files)), _should_shuffle=True, rng=rng
         )
 
     def __iter__(self):
@@ -72,11 +76,11 @@ class ShardedIterableDataset(torch.utils.data.IterableDataset):
             # split workload
             worker_id = worker_info.id
             files = self.files[::worker_id]
-        rng = np.random.default_rng()
+        rng_state = self.rng.bit_generator.state
         for _ in range(self.repeats or 1e8):
             for file in files:
                 buffer_iterator = self.load_shard(
-                    file, self.buffer_size, shuffle=self._should_shuffle, rng=rng
+                    file, self.buffer_size, shuffle=self._should_shuffle, rng=self.rng
                 )
                 for buffer in buffer_iterator:
                     for sample in buffer:
@@ -85,9 +89,10 @@ class ShardedIterableDataset(torch.utils.data.IterableDataset):
                                 sample = self.transform_fn(sample)
                             yield sample
             if self.shuffle_on_repeat:
-                files = list(np.random.permutation(files))
+                files = list(self.rng.permutation(files))
                 self._should_shuffle = True
-                rng = np.random.default_rng()
+            else:
+                self.rng.bit_generator.state = rng_state
 
     def repeat(
         self, num_repeats: Optional[int] = None, shuffle_on_repeat: bool = False
@@ -211,7 +216,7 @@ class ParquetIterableDataset(ShardedIterableDataset):
             output_all_columns=self.output_all_columns,
         )
         if shuffle:
-            shard_data = shard_data.shuffle(seed=rng, keep_in_memory=True)
+            shard_data = shard_data.shuffle(generator=rng, keep_in_memory=True)
         for buffer in shard_data.iter(batch_size=buffer_size):
             yield examples_to_list_of_dicts(buffer)
 

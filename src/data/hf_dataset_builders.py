@@ -18,6 +18,7 @@ class HFProteinDatasetConfig(ProteinDatasetConfig):
     map_batch_size: int = 100
     file_type: str = "parquet"
     process_online: bool = True
+    shuffle_buffer_size: int = 250
 
 
 class HFProteinDatasetBuilder(FileBasedProteinDatasetBuilder):
@@ -187,10 +188,10 @@ class StreamedHFProteinDatasetBuilder(HFProteinDatasetBuilder):
         dataset: IterableDataset,
         rank: int,
         world_size: int,
-        total_samples_per_node: int,
     ):
         assert isinstance(dataset, IterableDataset)
         # TODO: implement: look at what happens after StopIteration in e.g. set_epoch as starting point
+        total_samples_per_node = self.cfg.total_num_train_samples // world_size
         raise NotImplementedError(
             "We need to write logic to support repeating data to avoid timeouts"
         )

@@ -33,6 +33,7 @@ class ProteinDatasetConfig:
     shuffle: bool = True
     max_sequences_per_document: Optional[int] = None
     infer_representative_from_identifier: bool = False
+    total_num_train_samples: Optional[int] = None
 
 
 def build_documents_helper(

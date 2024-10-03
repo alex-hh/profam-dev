@@ -90,7 +90,7 @@ class FileBasedIterableDatasetBuilder(FileBasedProteinDatasetBuilder):
         dataset: ShardedIterableDataset,
         rank: int,
         world_size: int,
-        total_samples_per_node: int,
     ):
         dataset = split_dataset_by_node(dataset, rank=rank, world_size=world_size)
+        total_samples_per_node = self.cfg.total_num_train_samples // world_size
         return dataset.take(total_samples_per_node, repeat_if_needed=True)
