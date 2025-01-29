@@ -1,31 +1,27 @@
-from typing import Optional, Union, Tuple, Unpack, List, Callable
+from typing import Optional, Tuple, Unpack, Callable
 
 import torch
 import torch.nn as nn
 from transformers import (
     LlamaPreTrainedModel,
-    LlamaForCausalLM, 
-    LlamaConfig, 
-    LlamaModel, 
-    CausalLMOutputWithPast,
-    KwargsForCausalLM, 
+    LlamaForCausalLM,
+    LlamaConfig,
+    LlamaModel,
+    ROPE_INIT_FUNCTIONS,
+)
+from transformers.modeling_utils import ALL_ATTENTION_FUNCTIONS
+from transformers.cache_utils import Cache
+from transformers.models.llama.modeling_llama import (
+    FlashAttentionKwargs,
     LlamaAttention,
-    LlamaDecoderLayer,
     LlamaRMSNorm,
     LlamaRotaryEmbedding,
-    ROPE_INIT_FUNCTIONS,
     apply_rotary_pos_emb,
     eager_attention_forward,
-    ALL_ATTENTION_FUNCTIONS,
     logger,
-    add_start_docstrings_to_model_forward,
-    LlamaMLP,
-    LLAMA_INPUTS_DOCSTRING,
+    LlamaDecoderLayer,
 )
-from transformers.cache_utils import Cache, StaticCache, DynamicCache
-from transformers.modeling_outputs import BaseModelOutputWithPast
-from transformers.models.llama.modeling_llama import FlashAttentionKwargs
-from transformers.modeling_attn_mask_utils import AttentionMaskConverter
+
 """
 Created by Jude Wells 2025-01-28
 experimental implementation of multi-rope embeddings for llama
@@ -33,6 +29,9 @@ doc_position_ids and seq_position_ids are the position ids for
 the document and sequence positions respectively. For now we
 will just consider the case where we have 2 position ids for each
 token, but we will aim to make it extendable to more.
+
+MADE FOR TRANSFORMERS VERSION 4.48.1
+previous repo version: 4.44.2
 
 Here is the inheritance and dependency structure:
 LLamaForCausalLMMultiRope ** created here
@@ -139,7 +138,7 @@ class LlamaModelMultiRope(LlamaModel):
         # Initialize weights and apply final processing
         self.post_init()
 
-class LlamaDecoderLayerMultiRope(nn.Module):
+class LlamaDecoderLayerMultiRope(LlamaDecoderLayer):
     def __init__(self, config: LlamaConfig, layer_idx: int):
         super().__init__(config, layer_idx)
         # super_init will set self.self_attn and then we overwrite it:
@@ -168,29 +167,28 @@ class LlamaAttentionMultiRope(LlamaAttention):
         key_states = self.k_proj(hidden_states).view(hidden_shape).transpose(1, 2)
         value_states = self.v_proj(hidden_states).view(hidden_shape).transpose(1, 2)
 
-        cos, sin = position_embeddings
-                # Split into document and sequence groups
-        cos_doc, sin_doc, cos_seq, sin_seq = position_embeddings
+        cos1, sin1, cos2, sin2 = position_embeddings
+        # split out the positional embeddings (at the moment we only allow 2)
         num_heads = query_states.shape[1]
         num_k_v_heads = key_states.shape[1]
         split_q = num_heads // 2  # Assume even split
         split_k_v = num_k_v_heads // 2  # Assume even split
         # Split queries and keys
-        query_doc, query_seq = torch.split(query_states, split_q, dim=1)
-        key_doc, key_seq = torch.split(key_states, split_k_v, dim=1)
+        query1, query2 = torch.split(query_states, split_q, dim=1)
+        key1, key2 = torch.split(key_states, split_k_v, dim=1)
         
         # Apply RoPE to each group
-        query_doc, key_doc = apply_rotary_pos_emb(query_doc, key_doc, cos_doc, sin_doc)
-        query_seq, key_seq = apply_rotary_pos_emb(query_seq, key_seq, cos_seq, sin_seq)
+        query1, key1 = apply_rotary_pos_emb(query1, key1, cos1, sin1)
+        query2, key2 = apply_rotary_pos_emb(query2, key2, cos2, sin2)
         
         # Concatenate results
-        query_states = torch.cat([query_doc, query_seq], dim=1)
-        key_states = torch.cat([key_doc, key_seq], dim=1)
+        query_states = torch.cat([query1, query2], dim=1)
+        key_states = torch.cat([key1, key2], dim=1)
         # query_states, key_states = apply_rotary_pos_emb(query_states, key_states, cos, sin)
 
         if past_key_value is not None:
             # sin and cos are specific to RoPE models; cache_position needed for the static cache
-            cache_kwargs = {"sin": sin, "cos": cos, "cache_position": cache_position}
+            cache_kwargs = {"sin": sin1, "cos": cos1, "cache_position": cache_position} # todo fix cacheing
             key_states, value_states = past_key_value.update(key_states, value_states, self.layer_idx, cache_kwargs)
 
         attention_interface: Callable = eager_attention_forward
@@ -262,23 +260,30 @@ class LlamaRotaryEmbedding(nn.Module):
         if "dynamic" in self.rope_type:
             self._dynamic_frequency_update(position_ids, device=x.device)
 
-        # Core RoPE block
+        # Core RoPE block,
         inv_freq_expanded = self.inv_freq[None, :, None].float().expand(position_ids.shape[0], -1, 1)
-        position_ids_expanded = position_ids[:, None, :].float()
+        position_ids_expanded1 = position_ids[:, None, :].float()[..., 0] # (bs, 1, seq_len)
+        position_ids_expanded2 = position_ids[:, None, :].float()[..., 1]
         # Force float32 (see https://github.com/huggingface/transformers/pull/29285)
         device_type = x.device.type
         device_type = device_type if isinstance(device_type, str) and device_type != "mps" else "cpu"
         with torch.autocast(device_type=device_type, enabled=False):
-            freqs = (inv_freq_expanded.float() @ position_ids_expanded.float()).transpose(1, 2)
-            emb = torch.cat((freqs, freqs), dim=-1)
-            cos = emb.cos()
-            sin = emb.sin()
+            freqs1 = (inv_freq_expanded.float() @ position_ids_expanded1.float()).transpose(1, 2)
+            freqs2 = (inv_freq_expanded.float() @ position_ids_expanded2.float()).transpose(1, 2)
+            emb1 = torch.cat((freqs1, freqs1), dim=-1)
+            emb2 = torch.cat((freqs2, freqs2), dim=-1)
+            cos1 = emb1.cos()
+            sin1 = emb1.sin()
+            cos2 = emb2.cos()
+            sin2 = emb2.sin()
 
         # Advanced RoPE types (e.g. yarn) apply a post-processing scaling factor, equivalent to scaling attention
-        cos = cos * self.attention_scaling
-        sin = sin * self.attention_scaling
+        cos1 = cos1 * self.attention_scaling
+        sin1 = sin1 * self.attention_scaling
+        cos2 = cos2 * self.attention_scaling
+        sin2 = sin2 * self.attention_scaling
 
-        return cos.to(dtype=x.dtype), sin.to(dtype=x.dtype)
+        return cos1.to(dtype=x.dtype), sin1.to(dtype=x.dtype), cos2.to(dtype=x.dtype), sin2.to(dtype=x.dtype)
 
 
 

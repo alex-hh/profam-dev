@@ -1,5 +1,6 @@
 from transformers import LlamaForCausalLM, LlamaTokenizer
 from transformers import LlamaConfig
+from src.models.transformer_mods.llama_multi_rope import LlamaForCausalLMMultiRope
 import torch
 
 """
@@ -21,7 +22,7 @@ config = LlamaConfig(
     attn_implementation="eager",  # eager, sdpa, or flash_attention_2
 
 )
-model = LlamaForCausalLM(config)
+model = LlamaForCausalLMMultiRope(config)
 tokenizer = LlamaTokenizer.from_pretrained("hf-internal-testing/llama-tokenizer")
 
 # Create toy data
@@ -30,12 +31,21 @@ inputs = tokenizer(text, return_tensors="pt")
 input_ids = inputs.input_ids
 attention_mask = inputs.attention_mask
 labels = input_ids.clone()
-# position_ids = torch.arange(input_ids.size(1))
+"""
+position_ids
+tensor([[0, 1, 2, 3]])
+position_ids.shape
+torch.Size([1, 4])
+"""
+position_ids1 = torch.arange(input_ids.size(1))
+position_ids2 = position_ids1 % 3
+position_ids = torch.stack([position_ids1, position_ids2], -1).unsqueeze(0)
 # Forward pass
 outputs = model(
     input_ids=input_ids,
     attention_mask=attention_mask,
     labels=labels,
+    position_ids=position_ids,
 )
 print(f"Loss: {outputs.loss.item():.4f}")
 
