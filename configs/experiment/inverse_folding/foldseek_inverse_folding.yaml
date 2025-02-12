@@ -61,6 +61,8 @@ model:
   num_warmup_steps: 1000
   scoring_max_tokens: 10240
   embed_coords: True
+  embed_sequence_index: false                                                                                         
+  embed_residue_index: false
   pass_res_pos_in_doc_as_position_ids: true
   lr: 1e-3
 
@@ -71,3 +73,6 @@ logger:
 
 float32_matmul_precision: high
 experiment_group: inverse_folding
+
+data:
+  pack_to_max_tokens: 90000
