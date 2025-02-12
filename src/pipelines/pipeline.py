@@ -140,7 +140,7 @@ class GenerationsEvaluatorPipeline(BaseEvaluatorPipeline):
         pipeline_id: str,
         benchmark_directory: str = None,
         save_results_to_file: bool = True,
-        max_tokens: int = None,
+        max_tokens: int = 2000,
         max_generated_length: int = None,
     ):
         self.max_tokens = max_tokens
@@ -318,7 +318,7 @@ class GenerationsEvaluatorPipeline(BaseEvaluatorPipeline):
                 generations, prompt = sampler.sample_seqs(
                     protein_document=protein_document,
                     num_samples=self.num_generations,
-                    max_tokens=self.max_tokens,
+                    max_tokens=self.max_tokens or self.model.tokenizer.max_res_pos_in_seq,
                     max_generated_length=self.max_generated_length,
                 )
                 self.save_generations(instance_id, sampler.name, generations)

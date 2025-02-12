@@ -63,7 +63,8 @@ class FoldseekRepresentativesPipeline(
             print(f"Filtered to {max_instances} proteins")
 
     def get_instance_summary(self, instance_id: str) -> Dict[str, float]:
-        summary = super().get_instance_summary(instance_id)
-        summary["target_plddt"] = self.evaluation_df.loc[instance_id, "mean_plddt"]
-        summary["target_length"] = self.evaluation_df.loc[instance_id, "length"]
+        summary = {
+            "target_plddt": self.evaluation_df.loc[instance_id, "mean_plddt"],
+            "target_length": self.evaluation_df.loc[instance_id, "length"]
+        }
         return summary

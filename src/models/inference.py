@@ -146,8 +146,17 @@ class ProFamSampler:
             if isinstance(encoded[key], np.ndarray):
                 encoded[key] = torch.from_numpy(encoded[key])
 
-        with torch.no_grad():  # prob unnecessary
+        with torch.no_grad():
+            # Get the model's dtype
+            model_dtype = next(self.model.parameters()).dtype
+            
+            # Convert coords to the same dtype as the model
+            coords = encoded["coords"].unsqueeze(0).to(self.model.device)
+            if self.model.embed_coords:
+                coords = coords.to(model_dtype)
+
             tokens = self.model._sample_seqs(
+ 
                 encoded["input_ids"].unsqueeze(0).to(self.model.device),
                 max_tokens=max_tokens,
                 max_generated_length=max_generated_length,
@@ -155,12 +164,7 @@ class ProFamSampler:
                 input_residue_index=encoded["residue_index"]
                 .unsqueeze(0)
                 .to(self.model.device),
-                input_coords=encoded["coords"]
-                .unsqueeze(0)
-                .to(self.model.device)
-                .float()
-                if self.model.embed_coords
-                else None,  # n.b. preprocessing will produce coords for every input even when missing - careful about this
+                input_coords=coords if self.model.embed_coords else None,
                 **sampling_kwargs,
             )
             sequences = self.model.tokenizer.decode_tokens(tokens)
