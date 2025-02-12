@@ -110,7 +110,7 @@ class WrappedHFModelWithPositionEmbeddingsMixin:
         )
         if self.embed_coords:
             self.coords_embedding = nn.Linear(
-                self.num_atoms * 3,
+                3,
                 embedding_dim,
                 bias=False,
             )
@@ -232,9 +232,9 @@ class WrappedHFModelWithPositionEmbeddingsMixin:
         if self.embed_coords:
             # updated in _update_model_kwargs_for_generation
             assert input_ids.shape[-1] == coords.shape[1]
-            inputs["coords"] = (
-                coords[:, cache_position] if past_key_values is not None else coords
-            )
+            ca_coords = coords[:, :, 1, :]  # shape becomes [b, l, 3]
+            coords_embeds = self.coords_embedding(ca_coords)
+            inputs_embeds = coords_embeds
 
         return inputs
 
@@ -406,7 +406,8 @@ class WrappedHFModelWithPositionEmbeddingsMixin:
         # TODO: might want to embed coords mask to allow for masked coords
         if self.embed_coords:
             assert coords.ndim == 4, coords.shape  # b, l, n, 3
-            coords_embeds = self.coords_embedding(coords.flatten(start_dim=-2))
+            ca_coords = coords[:, :, 1, :]  # shape becomes [b, l, 3]
+            coords_embeds = self.coords_embedding(ca_coords)
             inputs_embeds += coords_embeds
 
         if self.embed_sequence_index:
