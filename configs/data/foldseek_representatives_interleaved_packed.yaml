@@ -9,7 +9,6 @@ data_weights:
 dataset_builders:
   foldseek:
     cfg:
-      holdout_data_files: foldseek_representatives/0.parquet
       minimum_mean_plddt: 0.6
       map_batch_size: 2500  # single parquet file is ~2MB (250 documents)
       allow_split_packed_documents: true
@@ -20,7 +19,7 @@ dataset_builders:
   foldseek_val:
     _target_: src.data.builders.hf_datasets.StructureDocumentMapDataset
     cfg:
-      data_path_pattern: foldseek_representatives/0.parquet
+      data_path_pattern: foldseek/foldseek_reps_single/train_val_test_split/val/val_0_386_000.parquet
       minimum_mean_plddt: 0.6
       map_batch_size: 2500
       allow_split_packed_documents: true

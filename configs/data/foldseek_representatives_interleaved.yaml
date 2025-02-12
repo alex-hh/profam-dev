@@ -9,7 +9,6 @@ data_weights:
 dataset_builders:
   foldseek:
     cfg:
-      holdout_data_files: foldseek_representatives/0.parquet
       minimum_mean_plddt: 0.6
     preprocessor:
       cfg:
@@ -19,9 +18,8 @@ dataset_builders:
   foldseek_val:
     # i guess really we should just make this 0-8
     cfg:
-      data_path_pattern: foldseek_representatives/0.parquet
+      data_path_pattern: foldseek/foldseek_reps_single/train_val_test_split/val/val_0_386_000.parquet
       minimum_mean_plddt: 0.6
-      file_repeats: 8  # for ddp
     preprocessor:
       cfg:
         max_tokens_per_example: 1536
