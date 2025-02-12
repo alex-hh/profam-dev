@@ -1,11 +1,10 @@
-from transformers import LlamaForCausalLM, LlamaTokenizer
-from transformers import LlamaConfig
 import torch
+from transformers import LlamaConfig, LlamaForCausalLM, LlamaTokenizer
 
 """
 Instantiates a (very small) Llama model for causal language modeling.
 generates some toy data and runs it through the model.
-does a forward pass, backward pass and also tests the 
+does a forward pass, backward pass and also tests the
 generate() function.
 """
 
@@ -15,11 +14,10 @@ config = LlamaConfig(
     hidden_size=64,
     intermediate_size=128,
     num_hidden_layers=2,
-    num_attention_heads=4, # number of query heads
-    num_key_value_heads=2, # number of key and value heads (shared keys and values)
+    num_attention_heads=4,  # number of query heads
+    num_key_value_heads=2,  # number of key and value heads (shared keys and values)
     max_position_embeddings=256,
     attn_implementation="eager",  # eager, sdpa, or flash_attention_2
-
 )
 model = LlamaForCausalLM(config)
 tokenizer = LlamaTokenizer.from_pretrained("hf-internal-testing/llama-tokenizer")
@@ -48,7 +46,7 @@ generated = model.generate(
     input_ids=input_ids[:, :4],  # Use first 4 tokens as prompt
     max_length=20,
     num_beams=1,
-    do_sample=False
+    do_sample=False,
 )
 print("Generated text:", tokenizer.decode(generated[0]))
 

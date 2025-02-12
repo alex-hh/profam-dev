@@ -117,9 +117,7 @@ class ParquetStructureMixin(ParquetMixin):
             example,
             sequence_col=self.sequence_col,
             structure_tokens_col=self.structure_tokens_col,
-            max_tokens=None,
             max_sequences=None,
-            sample_uniformly_from_col=None,
             identifier_col=self.instance_id_col,
             infer_representative_from_identifier=True,
         )

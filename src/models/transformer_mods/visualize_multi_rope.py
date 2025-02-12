@@ -1,14 +1,17 @@
-import torch
 import matplotlib.pyplot as plt
-from src.models.transformer_mods.llama_multi_rope import LlamaRotaryEmbedding
+import torch
 from transformers import LlamaConfig
+
+from src.models.transformer_mods.llama_multi_rope import LlamaRotaryEmbedding
 from src.models.transformer_mods.visualize_rope import plot_rotations
+
 
 def create_test_vectors(seq_len, dim):
     """Create test vectors with alternating [0,1,0,1,...] pattern"""
     vectors = torch.zeros(seq_len, dim)
     vectors[:, ::2] = 1  # Alternate 1s and 0s
     return vectors.unsqueeze(0)  # Add batch dimension
+
 
 # Configuration
 seq_len = 16
@@ -18,17 +21,20 @@ head_dim = dim // num_heads
 
 # Create test inputs
 test_vectors = create_test_vectors(seq_len, dim)
-position_ids = torch.stack([
-    torch.arange(seq_len),
-    torch.arange(seq_len) % 4  # Second position IDs reset every 3 positions
-], dim=-1).unsqueeze(0)
+position_ids = torch.stack(
+    [
+        torch.arange(seq_len),
+        torch.arange(seq_len) % 4,  # Second position IDs reset every 3 positions
+    ],
+    dim=-1,
+).unsqueeze(0)
 
 # Initialize rotary embeddings
 config = LlamaConfig(
     hidden_size=dim,
     num_attention_heads=num_heads,
     rope_scaling={"type": "dynamic", "factor": 1.0},
-    max_position_embeddings=seq_len*2,
+    max_position_embeddings=seq_len * 2,
     rope_theta=1000.0,
 )
 rotary_emb = LlamaRotaryEmbedding(config)
@@ -46,10 +52,12 @@ def apply_rope(q, cos, sin):
     q_rot = q * cos + rotate_half(q) * sin
     return q_rot
 
+
 def rotate_half(x):
-    x1 = x[..., : x.shape[-1]//2]
-    x2 = x[..., x.shape[-1]//2 :]
+    x1 = x[..., : x.shape[-1] // 2]
+    x2 = x[..., x.shape[-1] // 2 :]
     return torch.cat((-x2, x1), dim=-1)
+
 
 # Apply both sets of rotations
 q1_rot = apply_rope(q1, cos1, sin1)
@@ -60,10 +68,18 @@ q2_rot = apply_rope(q2, cos2, sin2)
 positions = position_ids[0].tolist()
 
 # Plot results
-plot_rotations(queries, q1_rot, positions,
-              "Multi-RoPE Rotations (First 2 Dimensions)\nRed=Original, Blue=Rotated",
-               head_ix=0)
+plot_rotations(
+    queries,
+    q1_rot,
+    positions,
+    "Multi-RoPE Rotations (First 2 Dimensions)\nRed=Original, Blue=Rotated",
+    head_ix=0,
+)
 
-plot_rotations(queries, q2_rot, positions,
-              "Multi-RoPE Rotations (First 2 Dimensions)\nRed=Original, Blue=Rotated",
-               head_ix=-1)
+plot_rotations(
+    queries,
+    q2_rot,
+    positions,
+    "Multi-RoPE Rotations (First 2 Dimensions)\nRed=Original, Blue=Rotated",
+    head_ix=-1,
+)
