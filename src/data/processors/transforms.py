@@ -119,6 +119,9 @@ def preprocess_raw_sequences_sampling_to_max_tokens(
     """
     extra_tokens_per_protein = 1  # separator token
     extra_tokens_per_document = tokenizer.num_start_tokens
+    if kwargs.get("interleave_structure_sequence"):
+        # Reserve space for interleaving (2x sequence + 2 separators)
+        max_tokens = (max_tokens - tokenizer.num_start_tokens - 2) // 2
 
     rnd = np.random if rng is None else rng
     if drop_first:
@@ -236,6 +239,9 @@ def preprocess_aligned_sequences_sampling_to_max_tokens(
     """
     extra_tokens_per_protein = 1  # separator token
     extra_tokens_per_document = tokenizer.num_start_tokens
+    if kwargs.get("interleave_structure_sequence"):
+        # Reserve space for interleaving (2x sequence + 2 separators)
+        max_tokens = (max_tokens - tokenizer.num_start_tokens - 2) // 2
 
     rnd = np.random if rng is None else rng
     if drop_first:

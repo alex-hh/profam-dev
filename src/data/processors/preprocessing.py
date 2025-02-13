@@ -33,7 +33,7 @@ class PreprocessingConfig:
     max_tokens_per_example: Optional[int] = None
     shuffle_proteins_in_document: bool = True
     padding: str = "do_not_pad"  # "longest", "max_length", "do_not_pad"
-
+    interleave_structure_sequence: bool = False
 
 @dataclass
 class AlignedProteinPreprocessingConfig(PreprocessingConfig):
@@ -60,6 +60,7 @@ def default_transforms(cfg: PreprocessingConfig):
             sequence_converter=sequence_converter,
             drop_first=cfg.drop_first_protein,
             keep_first=cfg.keep_first_protein,
+            interleave_structure_sequence=cfg.interleave_structure_sequence,
         )
     else:
         preprocess_sequences_fn = functools.partial(
@@ -68,6 +69,7 @@ def default_transforms(cfg: PreprocessingConfig):
             shuffle=cfg.shuffle_proteins_in_document,
             drop_first=cfg.drop_first_protein,
             keep_first=cfg.keep_first_protein,
+            interleave_structure_sequence=cfg.interleave_structure_sequence,
         )
     return [
         preprocess_sequences_fn,

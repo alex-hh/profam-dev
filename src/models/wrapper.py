@@ -468,7 +468,13 @@ class WrappedHFModelWithPositionEmbeddingsMixin:
     ):
         if self.pass_res_pos_in_doc_as_position_ids:
             # Return tuple with document positions and shifted coordinates
-            doc_pos_ids = self.compute_res_pos_in_doc(input_ids)
+            if input_ids.shape[0] == 1:
+                doc_pos_ids = self.compute_res_pos_in_doc(input_ids)
+            else:
+                doc_pos_ids = torch.arange(
+                    input_ids.shape[1], 
+                    device=input_ids.device
+                    ).unsqueeze(0).repeat(input_ids.shape[0], 1)
             
             # Get coordinates and shift them
             if coords is not None:

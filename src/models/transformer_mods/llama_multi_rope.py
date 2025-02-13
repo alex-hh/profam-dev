@@ -280,37 +280,39 @@ class LlamaRotaryEmbedding(nn.Module):
             position_ids = (position_ids, )
         seq_size = position_ids[0].shape[1]
         batch_size = position_ids[0].shape[0]
-        inv_freq_expanded = self.inv_freq[None, :, None].float().expand(batch_size, -1, 1)
+        # Convert inv_freq to x's dtype instead of always using float
+        inv_freq_expanded = self.inv_freq[None, :, None].to(x.dtype).expand(batch_size, -1, 1)
         device_type = x.device.type if x.device.type != "mps" else "cpu"
         cos_list, sin_list = [], []
         for one_position_ids in position_ids:
             if len(one_position_ids.shape) == 2:
                 one_position_ids = one_position_ids[..., None]
             if one_position_ids.shape[-1] == 1:
-                position_ids_expanded = one_position_ids[..., 0].float()[:, None, :]
+                position_ids_expanded = one_position_ids[..., 0].to(x.dtype)[:, None, :]
                 with torch.autocast(device_type=device_type, enabled=False):
-                    freqs = (inv_freq_expanded.float() @ position_ids_expanded.float()).transpose(1, 2)
-                    emb = torch.cat((freqs, freqs), dim=-1) # first half is cos (aka x), second half is sin (aka y)
+                    # Use x's dtype instead of explicitly converting to float
+                    freqs = (inv_freq_expanded @ position_ids_expanded).transpose(1, 2)
+                    emb = torch.cat((freqs, freqs), dim=-1)
                     cos = emb.cos() * self.attention_scaling
                     sin = emb.sin() * self.attention_scaling
                     
-                    cos_list.append(cos.to(x.dtype))
-                    sin_list.append(sin.to(x.dtype))
+                    cos_list.append(cos)  # Already in correct dtype
+                    sin_list.append(sin)  # Already in correct dtype
             else:
-                # we split the last dimension across the embedding dimension
+                # Handle multiple position dimensions case
                 n_freqs = self.inv_freq.shape[0]
                 sub_positions = one_position_ids.size(-1)
                 n_freqs_per_sub_embed, remainder = divmod(n_freqs, sub_positions)
                 step_size = n_freqs // n_freqs_per_sub_embed
                 freq_limit = n_freqs_per_sub_embed * step_size # ensures we don't take one extra freq
                 inv_freq_expanded_slice = inv_freq_expanded[:, :freq_limit:step_size, :]
-                remainder_ones = torch.ones(batch_size, seq_size, remainder*2, device=self.inv_freq.device)
+                remainder_ones = torch.ones(batch_size, seq_size, remainder*2, device=self.inv_freq.device, dtype=x.dtype)
                 cos_chunks = []
                 sin_chunks = []
                 for pos_idx in range(sub_positions):
-                    one_position_ids_expanded = one_position_ids[..., pos_idx].float()[:, None, :]
-                    freqs = (inv_freq_expanded_slice.float() @ one_position_ids_expanded.float()).transpose(1, 2)
-                    emb = torch.cat((freqs, freqs), dim=-1) # first half is cos (aka x), second half is sin (aka y)
+                    one_position_ids_expanded = one_position_ids[..., pos_idx].to(x.dtype)[:, None, :]
+                    freqs = (inv_freq_expanded_slice @ one_position_ids_expanded).transpose(1, 2)
+                    emb = torch.cat((freqs, freqs), dim=-1)
                     cos = emb.cos() * self.attention_scaling
                     sin = emb.sin() * self.attention_scaling
                     cos_chunks.append(cos)

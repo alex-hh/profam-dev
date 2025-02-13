@@ -13,11 +13,11 @@ config:
   num_attention_heads: 12 
   num_hidden_layers: 6
   rope_theta: 500000
-  max_position_embeddings: 32_768
+  max_position_embeddings: 1024
   scoring_max_tokens: 10240
-  attn_implementation: flash_attention_2
+  attn_implementation: eager # eager/flash_attention_2/sdpa
   rope_scaling:
     type: "dynamic"
     factor: 2.0
-max_res_pos_in_seq: 4096
-max_sequence_index: 1024
+max_res_pos_in_seq: 599
+max_sequence_index: 0
