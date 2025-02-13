@@ -405,7 +405,7 @@ class WrappedHFModelWithPositionEmbeddingsMixin:
                 inputs_embeds = inputs_embeds + res_ix_embeds
 
         # TODO: might want to embed coords mask to allow for masked coords
-        if self.embed_coords:
+        if self.embed_coords and "multirope" not in str(self.model).lower():  # TODO: remove this
             assert coords.ndim == 4, coords.shape  # b, l, n, 3
             ca_coords = coords[:, :, 1, :]  # shape becomes [b, l, 3]
             coords_embeds = self.coords_embedding(ca_coords)

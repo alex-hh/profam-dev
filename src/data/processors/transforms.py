@@ -535,7 +535,7 @@ def interleave_structure_sequence(
     structure_first_prob: float = 1.0,
     max_tokens: Optional[int] = None,
     rng: Optional[np.random.Generator] = None,
-    repeat_coords: bool = False,  # in first runs we used repeat coords - this requires modified sampling code.
+    repeat_coords: bool = True,  # in first runs we used repeat coords - this requires modified sampling code.
 ):
     """Automatically reduces the number of proteinss to fit within max_tokens.
 
