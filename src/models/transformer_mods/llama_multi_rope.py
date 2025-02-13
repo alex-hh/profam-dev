@@ -1,5 +1,5 @@
-from typing import Optional, Tuple, Unpack, Callable, List
-
+from typing import Optional, Tuple, Callable, List
+from typing_extensions import Unpack # only if in python < 3.11
 import numpy as np
 import torch
 import torch.nn as nn
@@ -117,7 +117,8 @@ class LlamaForCausalLMMultiRope(LlamaForCausalLM):
         self.model = LlamaModelMultiRope(config)
         self.vocab_size = config.vocab_size
         self.lm_head = nn.Linear(config.hidden_size, config.vocab_size, bias=False)
-
+        self.embed_residue_index = False
+        self.embed_sequence_index = False
         # Initialize weights and apply final processing
         self.post_init()
 
@@ -257,7 +258,7 @@ class LlamaRotaryEmbedding(nn.Module):
         1 - growing beyond the cached sequence length (allow scaling)
         2 - the current sequence length is in the original scale (avoid losing precision with small sequences)
         """
-        seq_len = torch.max(position_ids) + 1
+        seq_len = torch.max(position_ids[0]) + 1
         if seq_len > self.max_seq_len_cached:  # growth
             inv_freq, self.attention_scaling = self.rope_init_fn(self.config, device, seq_len=seq_len)
             self.register_buffer("inv_freq", inv_freq, persistent=False)  # TODO joao: may break with compilation

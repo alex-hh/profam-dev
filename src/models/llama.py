@@ -5,7 +5,7 @@ from transformers import LlamaConfig, LlamaForCausalLM, PreTrainedTokenizerFast
 
 from src.models.base import BaseFamilyLitModule, BaseSingleSequenceLitModule
 from src.models.wrapper import WrappedHFModelWithPositionEmbeddingsMixin
-
+from .transformer_mods.llama_multi_rope import LlamaForCausalLMMultiRope
 
 class LlamaSingleSequenceLitModule(BaseSingleSequenceLitModule):
     def __init__(
@@ -35,9 +35,17 @@ class LlamaSingleSequenceLitModule(BaseSingleSequenceLitModule):
 
 
 class WrappedLlamaForCausalLM(
-    WrappedHFModelWithPositionEmbeddingsMixin, LlamaForCausalLM
+    WrappedHFModelWithPositionEmbeddingsMixin, 
+    LlamaForCausalLM
 ):
     pass
+
+
+class WrappedLlamaForCausalLMMultiRope(
+    WrappedHFModelWithPositionEmbeddingsMixin,
+    LlamaForCausalLMMultiRope
+):
+    pass  # Gets all position handling logic from wrapper
 
 
 class LlamaLitModule(BaseFamilyLitModule):
@@ -107,3 +115,58 @@ class LlamaLitModule(BaseFamilyLitModule):
             use_kv_cache_for_scoring=use_kv_cache_for_scoring,
             embed_coords=embed_coords,
         )
+
+
+class MultiRopeLlamaLitModule(BaseFamilyLitModule):
+    def __init__(
+        self,
+        config: LlamaConfig,
+        tokenizer: PreTrainedTokenizerFast,
+        lr: float = 3e-4,
+        weight_decay: float = 0.1,
+        scheduler_name: Optional[str] = None,
+        num_warmup_steps: int = 1000,
+        num_training_steps: Optional[int] = None,
+        scoring_max_tokens: int = 10240,
+        use_kv_cache_for_scoring: bool = True,
+        embed_coords: bool = False,
+        embed_sequence_index: bool = False,
+        pass_constant_position_ids: bool = False,
+        pass_res_pos_in_seq_as_position_ids: bool = False,
+        pass_res_pos_in_doc_as_position_ids: bool = True,
+        max_seq_pos_in_doc: int = 1024,
+        embed_residue_index: bool = True,
+        max_res_pos_in_seq: int = 4096,
+        max_sequence_index: int = 1024,
+        optimizer: str = "adamw",
+        coord_shift: int = 1,  # New param for coordinate shifting
+    ) -> None:
+        
+        
+        model = WrappedLlamaForCausalLMMultiRope(
+            config,
+            token_embedder="model.embed_tokens",
+            tokenizer=tokenizer,
+            embedding_dim=config.hidden_size,
+            embed_coords=embed_coords,
+            embed_sequence_index=embed_sequence_index,
+            max_seq_pos_in_doc=max_seq_pos_in_doc,
+            pass_constant_position_ids=pass_constant_position_ids,
+            pass_res_pos_in_seq_as_position_ids=pass_res_pos_in_seq_as_position_ids,
+            pass_res_pos_in_doc_as_position_ids=pass_res_pos_in_doc_as_position_ids,
+        )
+        print("Initialised MultiRope Llama model, attention implementation: ",
+            model.config._attn_implementation)
+        super().__init__(
+            model,
+            tokenizer,
+            lr=lr,
+            weight_decay=weight_decay,
+            scheduler_name=scheduler_name,
+            num_warmup_steps=num_warmup_steps,
+            num_training_steps=num_training_steps,
+            scoring_max_tokens=scoring_max_tokens,
+            use_kv_cache_for_scoring=use_kv_cache_for_scoring,
+            embed_coords=embed_coords,
+        )
+        self.coord_shift = coord_shift

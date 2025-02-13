@@ -1,0 +1,23 @@
+_target_: src.models.llama.MultiRopeLlamaLitModule
+scheduler_name: "constant_with_warmup"
+num_warmup_steps: 1000
+lr: 1e-3
+embed_coords: true
+use_kv_cache_for_scoring: true
+coord_shift: 1  # Shift coordinates to encode next token
+config:
+  _target_: transformers.LlamaConfig
+  vocab_size: ${constants.vocab_size}
+  hidden_size: 768
+  intermediate_size: 3072
+  num_attention_heads: 12 
+  num_hidden_layers: 6
+  rope_theta: 500000
+  max_position_embeddings: 32_768
+  scoring_max_tokens: 10240
+  attn_implementation: flash_attention_2
+  rope_scaling:
+    type: "dynamic"
+    factor: 2.0
+max_res_pos_in_seq: 4096
+max_sequence_index: 1024

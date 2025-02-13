@@ -10,6 +10,7 @@ Created:
 
 from typing import Any, Dict, List, Optional, Union
 
+import matplotlib.pyplot as plt
 import torch
 from torch import nn
 from transformers import GenerationConfig, PreTrainedModel
@@ -410,6 +411,13 @@ class WrappedHFModelWithPositionEmbeddingsMixin:
             coords_embeds = self.coords_embedding(ca_coords)
             inputs_embeds += coords_embeds
 
+            # plt.clf()
+            # plt.plot(coords.sum(axis=[-1,-2]).abs().float().detach().cpu()[0], label="coords", alpha=0.8)
+            # plt.plot(input_ids.abs().float().detach().cpu()[0], label="input_ids", alpha=0.8)
+            # plt.plot(coords_embeds.abs().sum(axis=-1).float().detach().cpu()[0]/100, label="coords_embeds", alpha=0.8)
+            # plt.legend()
+            # plt.savefig('input_ids_coords_embeds.png')
+
         if self.embed_sequence_index:
             assert start_sequence_index is not None
             sequence_index = self.compute_sequence_index(
@@ -420,6 +428,18 @@ class WrappedHFModelWithPositionEmbeddingsMixin:
         return inputs_embeds
 
     def get_position_ids_for_model_forward(
+        self, input_ids, residue_index, position_ids, past_key_values, coords
+    ):
+        if "multirope" in str(self.model).lower():
+            return self.get_position_ids_for_model_forward_multi_rope(
+                input_ids, residue_index, position_ids, past_key_values, coords
+            )
+        else:
+            return self.get_position_ids_for_model_forward_base(
+                input_ids, residue_index, position_ids, past_key_values
+            )
+    
+    def get_position_ids_for_model_forward_base(
         self, input_ids, residue_index, position_ids, past_key_values
     ):
         if self.pass_constant_position_ids:
@@ -441,6 +461,30 @@ class WrappedHFModelWithPositionEmbeddingsMixin:
         elif self.pass_res_pos_in_doc_as_position_ids:
             position_ids = self.compute_res_pos_in_doc(input_ids)
         return position_ids
+    
+    
+    def get_position_ids_for_model_forward_multi_rope(
+        self, input_ids, residue_index, position_ids, past_key_values, coords
+    ):
+        if self.pass_res_pos_in_doc_as_position_ids:
+            # Return tuple with document positions and shifted coordinates
+            doc_pos_ids = self.compute_res_pos_in_doc(input_ids)
+            
+            # Get coordinates and shift them
+            if coords is not None:
+                # Shift coordinates left by coord_shift positions
+                if len(coords.shape) == 4:
+                    coords = coords[:, :, 1, :] # select CA coords
+                seq_len = input_ids.shape[1]
+                coord_pos_ids = coords[:, 1:seq_len]
+                # add zero padding to match 
+                zero_coords = torch.zeros_like(coord_pos_ids[:, :1, :])
+                coord_pos_ids = torch.cat([coord_pos_ids, zero_coords], dim=1)
+            else:
+                coord_pos_ids = torch.zeros_like(doc_pos_ids)
+                
+            return (doc_pos_ids, coord_pos_ids)
+        
 
     def forward(
         self,
@@ -484,7 +528,7 @@ class WrappedHFModelWithPositionEmbeddingsMixin:
         )
 
         position_ids = self.get_position_ids_for_model_forward(
-            input_ids, residue_index, position_ids, past_key_values
+            input_ids, residue_index, position_ids, past_key_values, coords
         )
 
         outputs = super().forward(
