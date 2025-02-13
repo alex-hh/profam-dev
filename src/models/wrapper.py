@@ -438,7 +438,7 @@ class WrappedHFModelWithPositionEmbeddingsMixin:
             return self.get_position_ids_for_model_forward_base(
                 input_ids, residue_index, position_ids, past_key_values
             )
-    
+
     def get_position_ids_for_model_forward_base(
         self, input_ids, residue_index, position_ids, past_key_values
     ):
@@ -461,8 +461,7 @@ class WrappedHFModelWithPositionEmbeddingsMixin:
         elif self.pass_res_pos_in_doc_as_position_ids:
             position_ids = self.compute_res_pos_in_doc(input_ids)
         return position_ids
-    
-    
+
     def get_position_ids_for_model_forward_multi_rope(
         self, input_ids, residue_index, position_ids, past_key_values, coords
     ):
@@ -471,26 +470,26 @@ class WrappedHFModelWithPositionEmbeddingsMixin:
             if input_ids.shape[0] == 1:
                 doc_pos_ids = self.compute_res_pos_in_doc(input_ids)
             else:
-                doc_pos_ids = torch.arange(
-                    input_ids.shape[1], 
-                    device=input_ids.device
-                    ).unsqueeze(0).repeat(input_ids.shape[0], 1)
-            
+                doc_pos_ids = (
+                    torch.arange(input_ids.shape[1], device=input_ids.device)
+                    .unsqueeze(0)
+                    .repeat(input_ids.shape[0], 1)
+                )
+
             # Get coordinates and shift them
             if coords is not None:
                 # Shift coordinates left by coord_shift positions
                 if len(coords.shape) == 4:
-                    coords = coords[:, :, 1, :] # select CA coords
+                    coords = coords[:, :, 1, :]  # select CA coords
                 seq_len = input_ids.shape[1]
                 coord_pos_ids = coords[:, 1:seq_len]
-                # add zero padding to match 
+                # add zero padding to match
                 zero_coords = torch.zeros_like(coord_pos_ids[:, :1, :])
                 coord_pos_ids = torch.cat([coord_pos_ids, zero_coords], dim=1)
             else:
                 coord_pos_ids = torch.zeros_like(doc_pos_ids)
-                
+
             return (doc_pos_ids, coord_pos_ids)
-        
 
     def forward(
         self,

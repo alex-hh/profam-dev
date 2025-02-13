@@ -35,6 +35,7 @@ class PreprocessingConfig:
     padding: str = "do_not_pad"  # "longest", "max_length", "do_not_pad"
     interleave_structure_sequence: bool = False
 
+
 @dataclass
 class AlignedProteinPreprocessingConfig(PreprocessingConfig):
     keep_insertions: bool = False

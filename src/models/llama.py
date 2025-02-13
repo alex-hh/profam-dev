@@ -5,7 +5,9 @@ from transformers import LlamaConfig, LlamaForCausalLM, PreTrainedTokenizerFast
 
 from src.models.base import BaseFamilyLitModule, BaseSingleSequenceLitModule
 from src.models.wrapper import WrappedHFModelWithPositionEmbeddingsMixin
+
 from .transformer_mods.llama_multi_rope import LlamaForCausalLMMultiRope
+
 
 class LlamaSingleSequenceLitModule(BaseSingleSequenceLitModule):
     def __init__(
@@ -35,15 +37,13 @@ class LlamaSingleSequenceLitModule(BaseSingleSequenceLitModule):
 
 
 class WrappedLlamaForCausalLM(
-    WrappedHFModelWithPositionEmbeddingsMixin, 
-    LlamaForCausalLM
+    WrappedHFModelWithPositionEmbeddingsMixin, LlamaForCausalLM
 ):
     pass
 
 
 class WrappedLlamaForCausalLMMultiRope(
-    WrappedHFModelWithPositionEmbeddingsMixin,
-    LlamaForCausalLMMultiRope
+    WrappedHFModelWithPositionEmbeddingsMixin, LlamaForCausalLMMultiRope
 ):
     pass  # Gets all position handling logic from wrapper
 
@@ -141,8 +141,7 @@ class MultiRopeLlamaLitModule(BaseFamilyLitModule):
         optimizer: str = "adamw",
         coord_shift: int = 1,  # New param for coordinate shifting
     ) -> None:
-        
-        
+
         model = WrappedLlamaForCausalLMMultiRope(
             config,
             token_embedder="model.embed_tokens",
@@ -155,8 +154,10 @@ class MultiRopeLlamaLitModule(BaseFamilyLitModule):
             pass_res_pos_in_seq_as_position_ids=pass_res_pos_in_seq_as_position_ids,
             pass_res_pos_in_doc_as_position_ids=pass_res_pos_in_doc_as_position_ids,
         )
-        print("Initialised MultiRope Llama model, attention implementation: ",
-            model.config._attn_implementation)
+        print(
+            "Initialised MultiRope Llama model, attention implementation: ",
+            model.config._attn_implementation,
+        )
         super().__init__(
             model,
             tokenizer,

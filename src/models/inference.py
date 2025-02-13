@@ -149,14 +149,13 @@ class ProFamSampler:
         with torch.no_grad():
             # Get the model's dtype
             model_dtype = next(self.model.parameters()).dtype
-            
+
             # Convert coords to the same dtype as the model
             coords = encoded["coords"].unsqueeze(0).to(self.model.device)
             if self.model.embed_coords:
                 coords = coords.to(model_dtype)
 
             tokens = self.model._sample_seqs(
- 
                 encoded["input_ids"].unsqueeze(0).to(self.model.device),
                 max_tokens=max_tokens,
                 max_generated_length=max_generated_length,

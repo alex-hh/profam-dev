@@ -318,7 +318,8 @@ class GenerationsEvaluatorPipeline(BaseEvaluatorPipeline):
                 generations, prompt = sampler.sample_seqs(
                     protein_document=protein_document,
                     num_samples=self.num_generations,
-                    max_tokens=self.max_tokens or self.model.tokenizer.max_res_pos_in_seq,
+                    max_tokens=self.max_tokens
+                    or self.model.tokenizer.max_res_pos_in_seq,
                     max_generated_length=self.max_generated_length,
                 )
                 self.save_generations(instance_id, sampler.name, generations)
