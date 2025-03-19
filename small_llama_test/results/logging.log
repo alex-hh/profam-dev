@@ -1,0 +1,11 @@
+[2025-03-19 Wednesday 20:47:19] [INFO] There are 1 GPU(s) available.
+[2025-03-19 Wednesday 20:47:20] [INFO] Device name: NVIDIA A40
+[2025-03-19 Wednesday 20:47:25] [INFO] Loading model...
+[2025-03-19 Wednesday 20:47:25] [DEBUG] Popen(['git', 'rev-parse', '--show-toplevel'], cwd=/SAN/orengolab/plm_embeds/profam, stdin=None, shell=False, universal_newlines=False)
+[2025-03-19 Wednesday 20:47:25] [DEBUG] Popen(['git', 'rev-parse', '--show-toplevel'], cwd=/SAN/orengolab/plm_embeds/profam, stdin=None, shell=False, universal_newlines=False)
+[2025-03-19 Wednesday 20:47:27] [DEBUG] Starting new HTTPS connection (1): api.wandb.ai:443
+[2025-03-19 Wednesday 20:47:27] [DEBUG] https://api.wandb.ai:443 "POST /graphql HTTP/1.1" 200 None
+[2025-03-19 Wednesday 20:47:27] [DEBUG] https://api.wandb.ai:443 "POST /graphql HTTP/1.1" 200 None
+[2025-03-19 Wednesday 20:47:27] [DEBUG] Popen(['git', 'cat-file', '--batch-check'], cwd=/SAN/orengolab/plm_embeds/profam, stdin=<valid stream>, shell=False, universal_newlines=False)
+[2025-03-19 Wednesday 20:49:04] [DEBUG] Starting new HTTPS connection (1): o151352.ingest.sentry.io:443
+[2025-03-19 Wednesday 20:49:04] [DEBUG] https://o151352.ingest.sentry.io:443 "POST /api/4504800232407040/envelope/ HTTP/1.1" 200 0
