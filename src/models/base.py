@@ -559,11 +559,14 @@ class BaseFamilyLitModule(BaseLitModule):
         scheduler_name: Optional[str] = None,
         num_warmup_steps: int = 1000,
         num_training_steps: Optional[int] = None,
-        scoring_max_tokens: int = 8000,
-        use_kv_cache_for_scoring: bool = True,
-        embed_coords: bool = False,
-        override_optimizer_on_load: bool = False,
-    ):
+        scoring_max_tokens: int = 10240,
+        optimizer: str = "adamw",
+        override_optimizer_on_load: bool = False,  # if True overwrite lr params from checkpoint w config params
+        # New HParams for Prompt/Completion mode (passed from specific LitModule like LlamaLitModule)
+        use_prompt_completion_mode: bool = False,
+        use_encoder_decoder_architecture: bool = False,
+        n_embedding_tokens: int = 0,
+    ) -> None:
         super().__init__(
             model,
             tokenizer,
@@ -573,14 +576,16 @@ class BaseFamilyLitModule(BaseLitModule):
             num_warmup_steps=num_warmup_steps,
             num_training_steps=num_training_steps,
             scoring_max_tokens=scoring_max_tokens,
-            optimizer="adamw",
+            optimizer=optimizer,
             override_optimizer_on_load=override_optimizer_on_load,
         )
         self.scoring_max_tokens = scoring_max_tokens
-        self.use_kv_cache_for_scoring = use_kv_cache_for_scoring
+        self.use_prompt_completion_mode = use_prompt_completion_mode
+        self.use_encoder_decoder_architecture = use_encoder_decoder_architecture
+        self.n_embedding_tokens = n_embedding_tokens
         self.embed_residue_index = self.tokenizer.embed_residue_index
         self.max_res_pos_in_seq = self.tokenizer.max_res_pos_in_seq
-        self.embed_coords = embed_coords
+        self.embed_coords = False
         self.embed_sequence_index = self.model.embed_sequence_index
 
     def get_forward_kwargs(self, batch):
@@ -1141,35 +1146,225 @@ class BaseFamilyLitModule(BaseLitModule):
         self.family_likelihoods = {}
         self.batch_counter = 0
 
+    def _training_step_prompt_completion(self, batch: Dict[str, torch.Tensor]) -> torch.Tensor:
+        """Handles training logic for the prompt/completion mode."""
+        if self.use_encoder_decoder_architecture:
+            # --- Encoder-Decoder Architecture ---            
+            prompt_ids = batch["input_ids_prompt"]
+            completion_ids = batch["input_ids_completion"]
+            prompt_mask = batch["attention_mask_prompt"]
+            completion_labels = batch["labels_completion"] # Assumes prompt part is already masked (-100)
+            
+            B, L_prompt = prompt_ids.shape
+            _, L_completion = completion_ids.shape
+
+            # 1. Prepare Encoder Input
+            # Add n_embedding_tokens (using MASK id) to the prompt
+            mask_token_ids = torch.full((B, self.n_embedding_tokens), 
+                                        self.tokenizer.mask_token_id, 
+                                        dtype=torch.long, 
+                                        device=prompt_ids.device)
+            encoder_input_ids = torch.cat([prompt_ids, mask_token_ids], dim=1)
+            
+            # Create bi-directional attention mask for encoder
+            # Prompt part uses provided mask, mask tokens attend to everything including prompt
+            encoder_attention_mask = torch.cat([
+                prompt_mask,
+                torch.ones(B, self.n_embedding_tokens, dtype=torch.long, device=prompt_mask.device)
+            ], dim=1)
+            # TODO: Handle positional embeddings/ids for encoder if necessary
+            # encoder_kwargs = self.get_forward_kwargs(batch) # Might need adjustment for prompt/encoder
+
+            # 2. Run Encoder
+            # Ensure encoder runs with bi-directional attention (default for BERT-like, 
+            # requires explicit mask modification or config for causal models like Llama)
+            # For Llama, we might need a custom forward or attention mask manipulation.
+            # Simplification: Assume encoder can handle standard attention mask for now
+            # or we rely on a model wrapper/config that ensures bidirectional attn. 
+            # We need to pass `output_hidden_states=True`
+            encoder_outputs = self.model.encoder(
+                input_ids=encoder_input_ids,
+                attention_mask=encoder_attention_mask,
+                output_hidden_states=True,
+                return_dict=True
+                # **encoder_kwargs
+            )
+            encoder_last_hidden_state = encoder_outputs.hidden_states[-1]
+            
+            # 3. Extract Context Embeddings
+            # Get hidden states of the n_embedding_tokens
+            context_embeddings = encoder_last_hidden_state[:, L_prompt : L_prompt + self.n_embedding_tokens, :]
+            
+            # 4. Prepare Decoder Input
+            # Prepend context embeddings to completion inputs
+            # This requires the decoder's forward method to accept inputs_embeds
+            # We also need position_ids and attention_mask carefully constructed
+            completion_embeds = self.model.model.embed_tokens(completion_ids) # Use main model's embedder
+            decoder_inputs_embeds = torch.cat([context_embeddings, completion_embeds], dim=1)
+
+            # Create decoder attention mask: context can attend to context, completion can attend to context+completion (causal)
+            # context part: B x N_ctx x (N_ctx + L_completion)
+            context_attn_mask = torch.ones(B, self.n_embedding_tokens, self.n_embedding_tokens + L_completion, 
+                                         dtype=torch.long, device=decoder_inputs_embeds.device)
+            # completion part: B x L_completion x (N_ctx + L_completion)
+            # requires causal mask for the completion part
+            causal_mask = torch.tril(torch.ones(L_completion, L_completion, dtype=torch.bool, device=decoder_inputs_embeds.device))
+            completion_attn_mask = torch.cat([
+                torch.ones(B, L_completion, self.n_embedding_tokens, dtype=torch.bool, device=decoder_inputs_embeds.device),
+                causal_mask.unsqueeze(0).expand(B, -1, -1)
+            ], dim=2)
+            
+            decoder_attention_mask = torch.cat([
+                 context_attn_mask.bool(), 
+                 completion_attn_mask
+            ], dim=1)
+            
+            # Prepare decoder labels: context part is masked (-100), completion part uses provided labels
+            context_labels = torch.full((B, self.n_embedding_tokens), -100, dtype=torch.long, device=completion_labels.device)
+            decoder_labels = torch.cat([context_labels, completion_labels], dim=1)
+            
+            # TODO: Handle positional embeddings/ids for decoder if needed
+            # Need position ids that are correct for the concatenated sequence [context, completion]
+            # For WrappedLlama, positional embeddings are handled internally based on input_ids or inputs_embeds shape
+
+            # 5. Run Decoder (Main Model)
+            # Need to ensure main model's forward can take inputs_embeds
+            # The base `self.model.forward` might need adjustment or we call `self.model.model.forward` directly
+            # Assuming WrappedLlamaForCausalLM handles embedding inputs
+            outputs = self.model(
+                input_ids=None, # We pass embeddings directly
+                inputs_embeds=decoder_inputs_embeds, 
+                attention_mask=decoder_attention_mask, 
+                labels=decoder_labels,
+                return_dict=True,
+                use_cache=False # Cache not typically used in training
+            )
+            loss = outputs.loss
+            
+            # TODO: Log metrics - need careful construction of batch/outputs for log_metrics
+            # For now, just log the loss
+            self.log("train/prompt_completion_loss", loss, on_step=True, prog_bar=True)
+            
+        else:
+            # --- Baseline: Concatenate + Loss Masking ---            
+            prompt_ids = batch["input_ids_prompt"]
+            completion_ids = batch["input_ids_completion"]
+            prompt_mask = batch["attention_mask_prompt"]
+            # Completion mask needs to allow attending to prompt
+            completion_mask = batch["attention_mask_completion"] 
+            # Labels: -100 for prompt, actual labels for completion
+            completion_labels = batch["labels_completion"]
+
+            B, L_prompt = prompt_ids.shape
+            _, L_completion = completion_ids.shape
+
+            # Concatenate inputs
+            input_ids = torch.cat([prompt_ids, completion_ids], dim=1)
+            
+            # Create combined attention mask
+            # Prompt part attends to prompt (using prompt_mask)
+            # Completion part attends to prompt and causally to completion
+            combined_attention_mask = torch.cat([
+                prompt_mask, 
+                completion_mask # Assumes this mask allows attending to prompt correctly
+                ], dim=1)
+            
+            # Create combined labels
+            prompt_labels = torch.full((B, L_prompt), -100, dtype=torch.long, device=completion_labels.device)
+            labels = torch.cat([prompt_labels, completion_labels], dim=1)
+            
+            # Prepare standard forward kwargs (e.g., residue_index, coords if applicable)
+            # These need to be concatenated just like input_ids
+            forward_kwargs = self.get_forward_kwargs(batch) # This needs modification if batch structure changed
+            # Example assuming residue index exists for prompt and completion:
+            if self.embed_residue_index and 'residue_index_prompt' in batch:
+                 forward_kwargs['residue_index'] = torch.cat([
+                     batch['residue_index_prompt'], 
+                     batch['residue_index_completion']
+                 ], dim=1)
+            if self.embed_coords and 'coords_prompt' in batch:
+                 forward_kwargs['coords'] = torch.cat([
+                     batch['coords_prompt'],
+                     batch['coords_completion']
+                 ], dim=1)
+            
+            # Run standard forward pass
+            outputs = self(
+                input_ids=input_ids,
+                attention_mask=combined_attention_mask,
+                labels=labels,
+                **forward_kwargs,
+            )
+            loss = outputs.loss
+            
+            # Log metrics using standard function (adjust batch content if needed)
+            # Construct a 'mock' batch suitable for log_metrics if needed
+            log_batch = { # TODO: Verify/adjust this mock batch structure for metrics
+                'input_ids': input_ids,
+                'labels': labels,
+                'ds_name': batch.get('ds_name', StringObject(['prompt_completion_baseline'])),
+                'attention_mask': combined_attention_mask,
+                # Add other necessary keys like residue_index, coords if used by metrics
+            }
+            if 'residue_index' in forward_kwargs:
+                log_batch['residue_index'] = forward_kwargs['residue_index']
+            if 'coords' in forward_kwargs:
+                log_batch['coords'] = forward_kwargs['coords']
+            # We might need to adjust log_metrics to handle the masked labels correctly 
+            # or ensure the accuracy calculation ignores the prompt part implicitly via labels=-100
+            self.log_metrics(log_batch, outputs, "train", log_global=True)
+
+        return loss
+
     def training_step(
         self, batch: Dict[str, torch.Tensor], batch_idx: int
     ) -> torch.Tensor:
-        # uncomment for debugging ddp (train.py +experiment=ddp_test)
-        # print(f"Rank: {self.trainer.global_rank}", batch["identifier"].text, flush=True)
-        forward_kwargs = self.get_forward_kwargs(batch)
-        # TODO: write a wrapper to compute loss / metrics if we have 3di tokens?
-        # one option would be to write our own versions of classes llike llamaforcausallm
-        outputs = self(
-            input_ids=batch["input_ids"],
-            attention_mask=batch["attention_mask"],
-            labels=batch["labels"],
-            **forward_kwargs,
+        
+        # Check for prompt/completion mode
+        is_prompt_completion_batch = (
+            self.use_prompt_completion_mode and
+            "input_ids_prompt" in batch and
+            "input_ids_completion" in batch and
+            # Add checks for corresponding attention masks and labels
+            "attention_mask_prompt" in batch and 
+            "labels_completion" in batch and
+            (
+                (self.use_encoder_decoder_architecture) or # Enc/Dec doesn't need completion mask
+                (not self.use_encoder_decoder_architecture and "attention_mask_completion" in batch) # Baseline needs it
+            )
         )
-        loss = outputs.loss
-        # TODO: handle ds-level metrics for train batches which can include multiple datasets
-        self.log_metrics(batch, outputs, "train", log_global=True)
-        self.log(
-            "train/n_seqs",
-            (batch["input_ids"] == self.tokenizer.sep_token_id)
-            .float()
-            .sum(axis=1)
-            .mean()
-            .item(),
-            on_step=True,
-            prog_bar=True,
-            on_epoch=False,
-        )
-        self.log_ds_sample_counts(batch)
+
+        if is_prompt_completion_batch:
+            loss = self._training_step_prompt_completion(batch)
+        else:
+            # Standard autoregressive training step
+            # uncomment for debugging ddp (train.py +experiment=ddp_test)
+            # print(f"Rank: {self.trainer.global_rank}", batch["identifier"].text, flush=True)
+            forward_kwargs = self.get_forward_kwargs(batch)
+            # TODO: write a wrapper to compute loss / metrics if we have 3di tokens?
+            # one option would be to write our own versions of classes llike llamaforcausallm
+            outputs = self(
+                input_ids=batch["input_ids"],
+                attention_mask=batch["attention_mask"],
+                labels=batch["labels"],
+                **forward_kwargs,
+            )
+            loss = outputs.loss
+            # TODO: handle ds-level metrics for train batches which can include multiple datasets
+            self.log_metrics(batch, outputs, "train", log_global=True)
+            self.log(
+                "train/n_seqs",
+                (batch["input_ids"] == self.tokenizer.sep_token_id)
+                .float()
+                .sum(axis=1)
+                .mean()
+                .item(),
+                on_step=True,
+                prog_bar=True,
+                on_epoch=False,
+            )
+            self.log_ds_sample_counts(batch)
+            
         return loss
 
     def on_train_start(self):
