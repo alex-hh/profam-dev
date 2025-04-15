@@ -20,6 +20,8 @@ Forward method consists of the following steps:
 """
 
 from typing import Any, Dict, List, Optional, Union
+import random
+import numpy as np
 
 import torch
 from torch import nn
@@ -157,7 +159,7 @@ class DocumentEncoderMixin:
         # as these would just be fixed number of mask tokens anyway
         return outputs
 
-    def forward(
+    def forward_with_prompt(
             self,
             input_ids_prompt,
             input_ids_completion,
@@ -193,11 +195,63 @@ class DocumentEncoderMixin:
                 output_hidden_states = False,
                 return_dict = True,
             )
-            bp=1
+            return outputs
     
-    def reformat_inputs_for_document_encoding(self):
+
+    def forward(
+        self,
+        input_ids: torch.LongTensor,
+        attention_mask: Optional[torch.Tensor] = None,
+        residue_index: Optional[torch.LongTensor] = None,
+        position_ids: Optional[torch.LongTensor] = None,
+        past_key_values: Optional[List[torch.FloatTensor]] = None,
+        inputs_embeds: Optional[torch.FloatTensor] = None,
+        use_cache: Optional[bool] = None,
+        output_attentions: Optional[bool] = None,
+        output_hidden_states: Optional[bool] = None,
+        return_dict: Optional[bool] = None,
+        coords: Optional[torch.FloatTensor] = None,
+        labels: Optional[torch.LongTensor] = None,
+        **kwargs,  
+    ):
+        input_ids_prompt, input_ids_completion = self.reformat_inputs_for_document_encoding(input_ids)
+        labels=None,
+        
+
+    def reformat_inputs_for_document_encoding(self, input_ids):
+        """
+        Transforms a packed batch into the requried format for the document encoder.
+        """
         print("Should be used for debugging only")
-    
+        sep_id = self.tokenizer.sep_token_id # marks end of a single sequence
+        doc_start_id = self.tokenizer.bos_token_id # marks start of a document
+        doc_start_indices = (input_ids == doc_start_id).nonzero()[:, 1]
+        n_docs_in_batch = len(doc_start_indices)
+        documents = []
+        start_idx = 0
+        for doc_idx in range(n_docs_in_batch):
+            doc_end_idx = doc_start_indices[doc_idx + 1] if doc_idx < n_docs_in_batch - 1 else input_ids.shape[1]
+            documents.append(input_ids[start_idx:doc_end_idx])
+            start_idx = doc_end_idx
+        assert len(documents) == n_docs_in_batch
+
+        batches = []
+        for doc in documents:
+            n_seqs_in_doc = (doc == sep_id).sum()
+            n_prompt_seqs = random.choice(np.logspace(-1, np.log10(n_seqs_in_doc - 1), 10, endpoint=False).astype(int), 1)
+            n_completion_seqs = min(1, (n_seqs_in_doc - n_prompt_seqs) // 2)
+            sequence_end_indices = (input_ids == doc_start_id).nonzero()[:, 1]
+            prompt_end_idx = sequence_end_indices[n_prompt_seqs] + 1
+            prompt = doc[:prompt_end_idx]
+            completions = []
+            completion_start_idx = prompt_end_idx
+            for end_of_seq_idx in sequence_end_indices[n_prompt_seqs:n_prompt_seqs + n_completion_seqs]:
+                completion = doc[completion_start_idx:end_of_seq_idx + 1]
+                completions.append(completion)
+                completion_start_idx = end_of_seq_idx + 1
+            batches.append((prompt, completions))
+        return batches
+
 
 if __name__ == "__main__":
     from transformers import LlamaForCausalLM, LlamaConfig

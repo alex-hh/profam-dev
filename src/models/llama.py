@@ -2,7 +2,6 @@ from typing import Optional
 
 import torch
 from transformers import LlamaConfig, LlamaForCausalLM, PreTrainedTokenizerFast
-from omegaconf import DictConfig
 
 from src.models.base import BaseFamilyLitModule, BaseSingleSequenceLitModule
 from src.models.wrapper import WrappedHFModelWithPositionEmbeddingsMixin
@@ -40,6 +39,7 @@ class WrappedLlamaForCausalLM(
 ):
     pass
 
+
 class DocumentEncoderWrappedLlamaModel(
     DocumentEncoderMixin, LlamaForCausalLM
 ):
@@ -68,10 +68,6 @@ class LlamaLitModule(BaseFamilyLitModule):
         max_sequence_index: int = 1024,
         optimizer: str = "adamw",
         override_optimizer_on_load: bool = False,
-        use_prompt_completion_mode: bool = False,
-        use_encoder_decoder_architecture: bool = False,
-        n_embedding_tokens: int = 4,
-        encoder_config: Optional[DictConfig] = None,
     ) -> None:
         """
         From the paper:
@@ -98,32 +94,6 @@ class LlamaLitModule(BaseFamilyLitModule):
             )
         else:
             model = LlamaForCausalLM(config)
-
-        # Instantiate Encoder Model (if applicable)
-        model.encoder = None # Initialize encoder attribute on the main model object
-        if use_prompt_completion_mode and use_encoder_decoder_architecture:
-            if encoder_config is None:
-                raise ValueError("encoder_config must be provided if use_encoder_decoder_architecture is True")
-            # TODO: Consider if encoder also needs wrapping for positional info?
-            # For now, assume standard Llama encoder.
-            # We will need to ensure bi-directional attention mask is passed during encoding.
-            import hydra
-            import warnings
-            encoder_model_config = hydra.utils.instantiate(encoder_config)
-            # Using LlamaForCausalLM, but we intend to use it bi-directionally via attention mask
-            encoder_model = LlamaForCausalLM(encoder_model_config)
-            model.encoder = encoder_model # Assign encoder to the main model object
-            print(
-                "Initialised Llama ENCODER model, attention implementation: ",
-                model.encoder.config._attn_implementation,
-            )
-            # Ensure encoder and decoder have compatible hidden sizes if needed for context passing
-            if model.encoder.config.hidden_size != model.config.hidden_size:
-                 warnings.warn(
-                     f"Encoder hidden size ({model.encoder.config.hidden_size}) does not match "
-                     f"decoder hidden size ({model.config.hidden_size}). Context passing might require projection."
-                 )
-
         # n.b. attention implementation gets set here (in from_pretrained, _from_config, __init__):
         # https://github.com/huggingface/transformers/blob/1dba608df93ffb10a9c268ef35191adf2424c5ca/src/transformers/modeling_utils.py#L1542
         # c.f. https://huggingface.co/docs/transformers/perf_infer_gpu_one#flashattention-2
@@ -143,7 +113,4 @@ class LlamaLitModule(BaseFamilyLitModule):
             use_kv_cache_for_scoring=use_kv_cache_for_scoring,
             embed_coords=embed_coords,
             override_optimizer_on_load=override_optimizer_on_load,
-            use_prompt_completion_mode=use_prompt_completion_mode,
-            use_encoder_decoder_architecture=use_encoder_decoder_architecture,
-            n_embedding_tokens=n_embedding_tokens,
         )
