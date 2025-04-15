@@ -255,7 +255,7 @@ class ContextEncoderMixin:
 
 if __name__ == "__main__":
     from transformers import LlamaForCausalLM, LlamaConfig
-    from src.models.llama import DocumentEncoderWrappedLlamaModel
+    from src.models.llama import ContextEncoderWrappedLlamaModel
     
     vocab_size = 68
     llama_config = LlamaConfig(
@@ -301,7 +301,7 @@ if __name__ == "__main__":
     context_encoder = PerceiverContextEncoder(perceiver_config)
     llama_model = LlamaForCausalLM(llama_config)
 
-    model = DocumentEncoderWrappedLlamaModel(
+    model = ContextEncoderWrappedLlamaModel(
         config=llama_config,
         token_embedder="model.embed_tokens",
         embedding_dim=llama_config.hidden_size,

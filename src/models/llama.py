@@ -1,7 +1,7 @@
 from typing import Optional
 
 import torch
-from transformers import LlamaConfig, LlamaForCausalLM, PreTrainedTokenizerFast, PerceiverConfig
+from transformers import LlamaConfig, LlamaForCausalLM, PreTrainedTokenizerFast, PerceiverConfig, PreTrainedModel
 
 from src.models.base import BaseFamilyLitModule, BaseSingleSequenceLitModule
 from src.models.wrapper import WrappedHFModelWithPositionEmbeddingsMixin
@@ -40,7 +40,7 @@ class WrappedLlamaForCausalLM(
     pass
 
 
-class DocumentEncoderWrappedLlamaModel(
+class ContextEncoderWrappedLlamaModel(
     ContextEncoderMixin, LlamaForCausalLM
 ):
     pass
@@ -68,7 +68,7 @@ class LlamaLitModule(BaseFamilyLitModule):
         max_sequence_index: int = 1024,
         optimizer: str = "adamw",
         override_optimizer_on_load: bool = False,
-        context_encoder: Optional[torch.nn.Module] = None,
+        context_encoder: Optional[PreTrainedModel] = None,
     ) -> None:
         """
         From the paper:
@@ -78,7 +78,7 @@ class LlamaLitModule(BaseFamilyLitModule):
         We use a weight decay of 0.1 and gradient clipping of 1.0.
         """
         if context_encoder is not None:
-            model = DocumentEncoderWrappedLlamaModel(
+            model = ContextEncoderWrappedLlamaModel(
                 config=config,
                 token_embedder="model.embed_tokens",
                 embedding_dim=config.hidden_size,
