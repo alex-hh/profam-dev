@@ -8,13 +8,13 @@ subsequently LlamaForCausalLM model is used to predict the completion sequences
 autoregressively.
 
 We create a new Mixin class which has is wrapped with a LlamaForCausalLM model
-and the Perceiver mixing class needs to be instantiated with a document_encoder
+and the Perceiver mixing class needs to be instantiated with a context_encoder
 
 Forward method consists of the following steps:
 1. create the token embeddings for the prompt and the completion sequences (including residue pos, coords, etc)
 2. pass the prompt token embeddings through the doc encoder (Perceiver) to get a fixed length set of embeddings
-3. forward pass the prompt document embeddings with the cache to get llama model KV cache
-4. create batches where each element is the cached document and a single completion sequence embedding
+3. forward pass the prompt context embeddings with the cache to get llama model KV cache
+4. create batches where each element is the cached context and a single completion sequence embedding
 5. Do llama forward pass on the batch
 6. mask the loss to ensure we don't calculate loss for the prompt
 """
@@ -36,9 +36,9 @@ from src.models.utils import InputAwareDynamicCache
 from src.utils.utils import nested_getattr
 
 
-class PerceiverDocumentEncoder(nn.Module):
+class PerceiverContextEncoder(nn.Module):
     """
-    Perceiver model takes embeddings for a variable length document
+    Perceiver model takes embeddings for a variable length context
     maps these down to a fixed number of learned latent vectors using
     cross-attention. Followed by multiple layers of self-attention on
     the latent vectors.
@@ -48,9 +48,9 @@ class PerceiverDocumentEncoder(nn.Module):
         self.config = config
         self.encoder = PerceiverModel(config)
     
-    def forward(self, document_token_embeddings, attention_mask=None):
+    def forward(self, context_token_embeddings, attention_mask=None):
         embeddings = self.encoder(
-            inputs=document_token_embeddings,
+            inputs=context_token_embeddings,
             attention_mask=attention_mask,
             output_hidden_states=False,
             return_dict=True,
@@ -58,14 +58,14 @@ class PerceiverDocumentEncoder(nn.Module):
         return embeddings["last_hidden_state"]
 
 
-class DocumentEncoderMixin:
+class ContextEncoderMixin:
     def __init__(
         self,
         config: LlamaConfig,
         token_embedder: str,
         embedding_dim: int,
         tokenizer: ProFamTokenizer,
-        document_encoder: PerceiverDocumentEncoder,
+        context_encoder: PerceiverContextEncoder,
         require_residue_index: bool = False,
         embed_coords: bool = False,
         start_residue_index: int = 2,
@@ -78,7 +78,7 @@ class DocumentEncoderMixin:
     ):
         super().__init__(config)
         self.tokenizer = tokenizer
-        self.document_encoder = document_encoder
+        self.context_encoder = context_encoder
         self.embed_residue_index = tokenizer.embed_residue_index
         self.start_residue_index = (
             start_residue_index  # TODO: double-check this is consistent
@@ -171,7 +171,7 @@ class DocumentEncoderMixin:
             input_ids_completion,
         )
         
-        encoded_prompt = self.document_encoder(
+        encoded_prompt = self.context_encoder(
             prompt_embeddings,
         )
 
@@ -214,13 +214,13 @@ class DocumentEncoderMixin:
         labels: Optional[torch.LongTensor] = None,
         **kwargs,  
     ):
-        input_ids_prompt, input_ids_completion = self.reformat_inputs_for_document_encoding(input_ids)
+        input_ids_prompt, input_ids_completion = self.reformat_inputs_for_context_encoding(input_ids)
         labels=None,
         
 
-    def reformat_inputs_for_document_encoding(self, input_ids):
+    def reformat_inputs_for_context_encoding(self, input_ids):
         """
-        Transforms a packed batch into the requried format for the document encoder.
+        Transforms a packed batch into the requried format for the context encoder.
         """
         print("Should be used for debugging only")
         sep_id = self.tokenizer.sep_token_id # marks end of a single sequence
@@ -298,7 +298,7 @@ if __name__ == "__main__":
     )
 
 
-    document_encoder = PerceiverDocumentEncoder(perceiver_config)
+    context_encoder = PerceiverContextEncoder(perceiver_config)
     llama_model = LlamaForCausalLM(llama_config)
 
     model = DocumentEncoderWrappedLlamaModel(
@@ -306,7 +306,7 @@ if __name__ == "__main__":
         token_embedder="model.embed_tokens",
         embedding_dim=llama_config.hidden_size,
         tokenizer=tokenizer,
-        document_encoder=document_encoder,
+        context_encoder=context_encoder,
     )
 
 

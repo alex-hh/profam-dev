@@ -1,11 +1,11 @@
 from typing import Optional
 
 import torch
-from transformers import LlamaConfig, LlamaForCausalLM, PreTrainedTokenizerFast
+from transformers import LlamaConfig, LlamaForCausalLM, PreTrainedTokenizerFast, PerceiverConfig
 
 from src.models.base import BaseFamilyLitModule, BaseSingleSequenceLitModule
 from src.models.wrapper import WrappedHFModelWithPositionEmbeddingsMixin
-from src.models.document_encoder import DocumentEncoderMixin
+from src.models.context_encoder import ContextEncoderMixin, PerceiverContextEncoder
 
 class LlamaSingleSequenceLitModule(BaseSingleSequenceLitModule):
     def __init__(
@@ -41,7 +41,7 @@ class WrappedLlamaForCausalLM(
 
 
 class DocumentEncoderWrappedLlamaModel(
-    DocumentEncoderMixin, LlamaForCausalLM
+    ContextEncoderMixin, LlamaForCausalLM
 ):
     pass
 
@@ -68,6 +68,7 @@ class LlamaLitModule(BaseFamilyLitModule):
         max_sequence_index: int = 1024,
         optimizer: str = "adamw",
         override_optimizer_on_load: bool = False,
+        context_encoder: Optional[torch.nn.Module] = None,
     ) -> None:
         """
         From the paper:
@@ -76,7 +77,15 @@ class LlamaLitModule(BaseFamilyLitModule):
         of 2000 steps, and decay final learning rate down to 10% of the peak learning rate (3e-4-1.5e-4).
         We use a weight decay of 0.1 and gradient clipping of 1.0.
         """
-        if (tokenizer.embed_residue_index or embed_coords,):
+        if context_encoder is not None:
+            model = DocumentEncoderWrappedLlamaModel(
+                config=config,
+                token_embedder="model.embed_tokens",
+                embedding_dim=config.hidden_size,
+                tokenizer=tokenizer,
+                context_encoder=context_encoder,
+            )
+        elif (tokenizer.embed_residue_index or embed_coords,):
             # had to remove these as they break testing
             # assert embed_residue_index == tokenizer.embed_residue_index
             # assert max_res_pos_in_seq == tokenizer.max_res_pos_in_seq
