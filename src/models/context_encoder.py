@@ -2,8 +2,8 @@
 Created by Jude Wells 2025-04-14
 
 This module contains a mixin class for Perceiver based models.
-forward method requires input_ids_prompt and input_ids_completion.
-Perceiver model is used to encode the prompt as a fixed length set of embeddings.
+forward method requires input_ids_context and input_ids_completion.
+Perceiver model is used to encode the context as a fixed length set of embeddings.
 subsequently LlamaForCausalLM model is used to predict the completion sequences
 autoregressively.
 
@@ -11,12 +11,12 @@ We create a new Mixin class which has is wrapped with a LlamaForCausalLM model
 and the Perceiver mixing class needs to be instantiated with a context_encoder
 
 Forward method consists of the following steps:
-1. create the token embeddings for the prompt and the completion sequences (including residue pos, coords, etc)
-2. pass the prompt token embeddings through the doc encoder (Perceiver) to get a fixed length set of embeddings
-3. forward pass the prompt context embeddings with the cache to get llama model KV cache
+1. create the token embeddings for the context and the completion sequences (including residue pos, coords, etc)
+2. pass the context token embeddings through the doc encoder (Perceiver) to get a fixed length set of embeddings
+3. forward pass the context context embeddings with the cache to get llama model KV cache
 4. create batches where each element is the cached context and a single completion sequence embedding
 5. Do llama forward pass on the batch
-6. mask the loss to ensure we don't calculate loss for the prompt
+6. mask the loss to ensure we don't calculate loss for the context
 """
 
 from typing import Any, Dict, List, Optional, Union
@@ -129,27 +129,27 @@ class ContextEncoderMixin:
     
     def embed_inputs(
             self,
-            input_ids_prompt,
+            input_ids_context,
             input_ids_completion,
             ):
-        inputs_embeds_prompt = self.token_embedder(input_ids_prompt)
+        inputs_embeds_context = self.token_embedder(input_ids_context)
         inputs_embeds_completion = self.token_embedder(input_ids_completion)
         if hasattr(self, "dtype"):
-            inputs_embeds_prompt = inputs_embeds_prompt.to(self.dtype)
+            inputs_embeds_context = inputs_embeds_context.to(self.dtype)
             inputs_embeds_completion = inputs_embeds_completion.to(self.dtype)
 
-        return inputs_embeds_prompt, inputs_embeds_completion
+        return inputs_embeds_context, inputs_embeds_completion
 
 
     
-    def prompt_forward(self, prompt_embeddings):
+    def context_forward(self, context_embeddings):
         past_key_values = InputAwareDynamicCache()
         outputs = super().forward(
             input_ids = None,
             attention_mask=None,
             position_ids=None,
             past_key_values=past_key_values,
-            inputs_embeds=prompt_embeddings,
+            inputs_embeds=context_embeddings,
             use_cache=True,
             output_attentions=False,
             output_hidden_states=False,
@@ -159,30 +159,30 @@ class ContextEncoderMixin:
         # as these would just be fixed number of mask tokens anyway
         return outputs
 
-    def forward_with_prompt(
+    def forward_with_context(
             self,
-            input_ids_prompt,
+            input_ids_context,
             input_ids_completion,
             labels=None,
             ):
         
-        prompt_embeddings, completion_embeddings = self.embed_inputs(
-            input_ids_prompt,
+        context_embeddings, completion_embeddings = self.embed_inputs(
+            input_ids_context,
             input_ids_completion,
         )
         
-        encoded_prompt = self.context_encoder(
-            prompt_embeddings,
+        encoded_context = self.context_encoder(
+            context_embeddings,
         )
 
-        prompt_outputs = self.prompt_forward(encoded_prompt)
-        past_key_values = prompt_outputs.past_key_values
+        context_outputs = self.context_forward(encoded_context)
+        past_key_values = context_outputs.past_key_values
 
         # for now let's just do a single completion at a time
         for comp_embed_idx in range(completion_embeddings.shape[1]):
             comp_embed = completion_embeddings[:, comp_embed_idx, :]
-            concat_embeds = torch.cat((encoded_prompt, comp_embed), dim=1)
-            labels = torch.cat((torch.full((1, encoded_prompt.shape[1]), self.ignore_index), input_ids_completion[:, comp_embed_idx, :]), dim=1)
+            concat_embeds = torch.cat((encoded_context, comp_embed), dim=1)
+            labels = torch.cat((torch.full((1, encoded_context.shape[1]), self.ignore_index), input_ids_completion[:, comp_embed_idx, :]), dim=1)
             outputs = super().forward(
                 input_ids = None,
                 labels = labels,
@@ -214,7 +214,7 @@ class ContextEncoderMixin:
         labels: Optional[torch.LongTensor] = None,
         **kwargs,  
     ):
-        input_ids_prompt, input_ids_completion = self.reformat_inputs_for_context_encoding(input_ids)
+        input_ids_context, input_ids_completion = self.reformat_inputs_for_context_encoding(input_ids)
         labels=None,
         
 
@@ -238,18 +238,18 @@ class ContextEncoderMixin:
         batches = []
         for doc in documents:
             n_seqs_in_doc = (doc == sep_id).sum()
-            n_prompt_seqs = random.choice(np.logspace(-1, np.log10(n_seqs_in_doc - 1), 10, endpoint=False).astype(int), 1)
-            n_completion_seqs = min(1, (n_seqs_in_doc - n_prompt_seqs) // 2)
+            n_context_seqs = random.choice(np.logspace(-1, np.log10(n_seqs_in_doc - 1), 10, endpoint=False).astype(int), 1)
+            n_completion_seqs = min(1, (n_seqs_in_doc - n_context_seqs) // 2)
             sequence_end_indices = (input_ids == doc_start_id).nonzero()[:, 1]
-            prompt_end_idx = sequence_end_indices[n_prompt_seqs] + 1
-            prompt = doc[:prompt_end_idx]
+            context_end_idx = sequence_end_indices[n_context_seqs] + 1
+            context = doc[:context_end_idx]
             completions = []
-            completion_start_idx = prompt_end_idx
-            for end_of_seq_idx in sequence_end_indices[n_prompt_seqs:n_prompt_seqs + n_completion_seqs]:
+            completion_start_idx = context_end_idx
+            for end_of_seq_idx in sequence_end_indices[n_context_seqs:n_context_seqs + n_completion_seqs]:
                 completion = doc[completion_start_idx:end_of_seq_idx + 1]
                 completions.append(completion)
                 completion_start_idx = end_of_seq_idx + 1
-            batches.append((prompt, completions))
+            batches.append((context, completions))
         return batches
 
 
@@ -311,7 +311,7 @@ if __name__ == "__main__":
 
 
     batch = {
-        "input_ids_prompt": torch.randint(0, vocab_size, (1, 333)),
+        "input_ids_context": torch.randint(0, vocab_size, (1, 333)),
         "input_ids_completion": torch.randint(0, vocab_size, (1, 3, 15)),
     }
     model(**batch)
