@@ -6,7 +6,7 @@ from omegaconf import DictConfig
 
 from src.models.base import BaseFamilyLitModule, BaseSingleSequenceLitModule
 from src.models.wrapper import WrappedHFModelWithPositionEmbeddingsMixin
-
+from src.models.document_encoder import DocumentEncoderMixin
 
 class LlamaSingleSequenceLitModule(BaseSingleSequenceLitModule):
     def __init__(
@@ -40,6 +40,10 @@ class WrappedLlamaForCausalLM(
 ):
     pass
 
+class DocumentEncoderWrappedLlamaModel(
+    DocumentEncoderMixin, LlamaForCausalLM
+):
+    pass
 
 class LlamaLitModule(BaseFamilyLitModule):
     def __init__(
