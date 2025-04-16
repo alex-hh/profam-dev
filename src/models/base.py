@@ -397,7 +397,7 @@ class BaseLitModule(LightningModule):
             **forward_kwargs,
         )
         loss = outputs.loss
-        self.log_metrics(batch, outputs, "train", log_global=True)
+        # self.log_metrics(batch, outputs, "train", log_global=True)
         return loss
 
     def on_before_optimizer_step(self, optimizer):
@@ -429,12 +429,12 @@ class BaseLitModule(LightningModule):
                 **forward_kwargs,
             )
         loss = outputs.loss
-        self.log_metrics(
-            batch,
-            outputs,
-            "val",
-            log_global=dataloader_idx == 0,
-        )
+        # self.log_metrics(
+        #     batch,
+        #     outputs,
+        #     "val",
+        #     log_global=dataloader_idx == 0,
+        # )
         return loss
 
     def test_step(
@@ -453,7 +453,7 @@ class BaseLitModule(LightningModule):
                 **forward_kwargs,
             )
         loss = outputs.loss
-        self.log_metrics(batch, outputs, "test", log_global=dataloader_idx == 0)
+        # self.log_metrics(batch, outputs, "test", log_global=dataloader_idx == 0)
         return loss
 
     def on_load_checkpoint(self, checkpoint):
@@ -1157,7 +1157,7 @@ class BaseFamilyLitModule(BaseLitModule):
         )
         loss = outputs.loss
         # TODO: handle ds-level metrics for train batches which can include multiple datasets
-        self.log_metrics(batch, outputs, "train", log_global=True)
+        # self.log_metrics(batch, outputs, "train", log_global=True)
         self.log(
             "train/n_seqs",
             (batch["input_ids"] == self.tokenizer.sep_token_id)

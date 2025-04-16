@@ -27,9 +27,9 @@ context_encoder:
   config:
     _target_: transformers.PerceiverConfig
     num_latents: 32
-    latent_dim: ${model.config.hidden_size // 2}
-    d_model: ${model.config.hidden_size}
-    d_latents: ${model.config.hidden_size}
+    latent_dim: 64
+    d_model: ${model.config.hidden_size}  # must be same as model.config.hidden_size
+    d_latents: ${model.config.hidden_size}  # must be same as model.config.hidden_size
     num_self_attends_per_block: 6
     num_self_attention_heads: 2
     num_cross_attention_heads: 2

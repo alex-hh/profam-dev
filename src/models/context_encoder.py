@@ -35,6 +35,12 @@ from src.data.tokenizers import ProFamTokenizer
 from src.models.utils import InputAwareDynamicCache
 from src.utils.utils import nested_getattr
 
+def basic_batch_collator(completion_input_ids):
+    """
+    pads all to max length in list and stacks
+    """
+    max_length = max(len(ids) for ids in completion_input_ids)
+    return torch.nn.utils.rnn.pad_sequence(completion_input_ids, batch_first=True, padding_value=-100)
 
 class PerceiverContextEncoder(nn.Module):
     """
@@ -179,10 +185,15 @@ class ContextEncoderMixin:
         past_key_values = context_outputs.past_key_values
 
         # for now let's just do a single completion at a time
+        losses = []
+        logits = []
+        input_ids = []
         for comp_embed_idx in range(completion_embeddings.shape[1]):
+            this_input_ids = input_ids_completion[:, comp_embed_idx, :]
             comp_embed = completion_embeddings[:, comp_embed_idx, :]
             concat_embeds = torch.cat((encoded_context, comp_embed), dim=1)
-            labels = torch.cat((torch.full((1, encoded_context.shape[1]), self.ignore_index), input_ids_completion[:, comp_embed_idx, :]), dim=1)
+            context_mask = torch.full((1, encoded_context.shape[1]), self.ignore_index, device=input_ids_completion.device)
+            labels = torch.cat((context_mask, this_input_ids), dim=1)
             outputs = super().forward(
                 input_ids = None,
                 labels = labels,
@@ -195,7 +206,13 @@ class ContextEncoderMixin:
                 output_hidden_states = False,
                 return_dict = True,
             )
-            return outputs
+            losses.append(outputs.loss)
+            logits.append(outputs.logits[:, encoded_context.shape[1]:])
+            input_ids.append(this_input_ids)
+        outputs.loss = torch.stack(losses).mean()
+        outputs.logits = torch.cat(logits, dim=1)
+        outputs.input_ids = torch.cat(input_ids, dim=1)
+        return outputs
     
 
     def forward(
@@ -214,15 +231,32 @@ class ContextEncoderMixin:
         labels: Optional[torch.LongTensor] = None,
         **kwargs,  
     ):
-        input_ids_context, input_ids_completion = self.reformat_inputs_for_context_encoding(input_ids)
-        labels=None,
-        
+        batches = self.reformat_inputs_for_context_encoding(input_ids)
+        assert len(batches) > 0
+        labels=None
+        losses = []
+        logits = []
+        new_input_ids = []
+        for batch in batches:
+            outputs = self.forward_with_context(
+                batch["input_ids_context"],
+                batch["input_ids_completion"],
+                labels=labels,
+            )
+            losses.append(outputs.loss)
+            logits.append(outputs.logits)
+            new_input_ids.append(outputs.input_ids)
+        outputs.loss = torch.stack(losses).mean()
+        outputs.logits = torch.cat(logits, dim=1)
+        outputs.input_ids = torch.cat(new_input_ids, dim=1)
+        return outputs
 
     def reformat_inputs_for_context_encoding(self, input_ids):
         """
         Transforms a packed batch into the requried format for the context encoder.
         """
         print("Should be used for debugging only")
+        assert input_ids.shape[0] == 1
         sep_id = self.tokenizer.sep_token_id # marks end of a single sequence
         doc_start_id = self.tokenizer.bos_token_id # marks start of a document
         doc_start_indices = (input_ids == doc_start_id).nonzero()[:, 1]
@@ -231,25 +265,45 @@ class ContextEncoderMixin:
         start_idx = 0
         for doc_idx in range(n_docs_in_batch):
             doc_end_idx = doc_start_indices[doc_idx + 1] if doc_idx < n_docs_in_batch - 1 else input_ids.shape[1]
-            documents.append(input_ids[start_idx:doc_end_idx])
+            documents.append(input_ids[0, start_idx:doc_end_idx])
             start_idx = doc_end_idx
         assert len(documents) == n_docs_in_batch
 
         batches = []
         for doc in documents:
-            n_seqs_in_doc = (doc == sep_id).sum()
-            n_context_seqs = random.choice(np.logspace(-1, np.log10(n_seqs_in_doc - 1), 10, endpoint=False).astype(int), 1)
-            n_completion_seqs = min(1, (n_seqs_in_doc - n_context_seqs) // 2)
-            sequence_end_indices = (input_ids == doc_start_id).nonzero()[:, 1]
-            context_end_idx = sequence_end_indices[n_context_seqs] + 1
+            n_seqs_in_doc = (doc == sep_id).sum().item()
+            
+            # Ensure we have at least 2 sequences for context + completion
+            if n_seqs_in_doc < 2:
+                continue
+            
+            # Select a random number of sequences for context (at least 1, at most n_seqs_in_doc - 1)
+            n_context_seqs = random.randint(1, n_seqs_in_doc - 1)
+            
+            # Use all remaining sequences as completions
+            n_completion_seqs = n_seqs_in_doc - n_context_seqs
+            
+            sequence_end_indices = (doc == sep_id).nonzero()[:, 0]
+            context_end_idx = sequence_end_indices[n_context_seqs - 1].item() + 1
             context = doc[:context_end_idx]
+            assert context[-1] == sep_id
+            
             completions = []
             completion_start_idx = context_end_idx
-            for end_of_seq_idx in sequence_end_indices[n_context_seqs:n_context_seqs + n_completion_seqs]:
+            for end_of_seq_idx in sequence_end_indices[n_context_seqs:]:
                 completion = doc[completion_start_idx:end_of_seq_idx + 1]
+                assert completion[-1] == sep_id
                 completions.append(completion)
                 completion_start_idx = end_of_seq_idx + 1
-            batches.append((context, completions))
+            
+            # Use the collator to pad and stack in one step
+            completions_tensor = basic_batch_collator(completions)
+            batches.append(
+                {
+                    "input_ids_context": context.unsqueeze(0),
+                    "input_ids_completion": completions_tensor.unsqueeze(0),
+                }
+            )
         return batches
 
 
