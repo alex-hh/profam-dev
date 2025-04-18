@@ -35,12 +35,16 @@ from src.data.tokenizers import ProFamTokenizer
 from src.models.utils import InputAwareDynamicCache
 from src.utils.utils import nested_getattr
 
-def basic_batch_collator(completion_input_ids):
+def basic_batch_collator(completion_input_ids, pad_id):
     """
     pads all to max length in list and stacks
     """
     max_length = max(len(ids) for ids in completion_input_ids)
-    return torch.nn.utils.rnn.pad_sequence(completion_input_ids, batch_first=True, padding_value=-100)
+    return torch.nn.utils.rnn.pad_sequence(
+        completion_input_ids,
+        batch_first=True,
+        padding_value=pad_id,
+    )
 
 class PerceiverContextEncoder(nn.Module):
     """
@@ -297,7 +301,7 @@ class ContextEncoderMixin:
                 completion_start_idx = end_of_seq_idx + 1
             
             # Use the collator to pad and stack in one step
-            completions_tensor = basic_batch_collator(completions)
+            completions_tensor = basic_batch_collator(completions, self.tokenizer.pad_token_id)
             batches.append(
                 {
                     "input_ids_context": context.unsqueeze(0),

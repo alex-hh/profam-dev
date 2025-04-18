@@ -428,13 +428,15 @@ class BaseLitModule(LightningModule):
                 labels=batch["labels"],
                 **forward_kwargs,
             )
+            batch["input_ids"] = outputs.input_ids
+            batch['labels'] = outputs.input_ids
         loss = outputs.loss
-        # self.log_metrics(
-        #     batch,
-        #     outputs,
-        #     "val",
-        #     log_global=dataloader_idx == 0,
-        # )
+        self.log_metrics(
+            batch,
+            outputs,
+            "val",
+            log_global=dataloader_idx == 0,
+        )
         return loss
 
     def test_step(
