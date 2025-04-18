@@ -175,47 +175,68 @@ class ContextEncoderMixin:
             input_ids_completion,
             labels=None,
             ):
-        
-        context_embeddings, completion_embeddings = self.embed_inputs(
-            input_ids_context,
-            input_ids_completion,
-        )
-        
-        encoded_context = self.context_encoder(
-            context_embeddings,
-        )
+        """Compute loss for *all* completion sequences in one decoder pass.
+
+        Steps:
+            1. Encode the evolutionary context once with the Perceiver → KV cache.
+            2. Tile (repeat) that cache along the batch dimension for each completion.
+            3. Flatten the completions to shape (B*M, L_max) and run a single Llama
+               forward call conditioned on the cached context.
+            4. Reshape logits / input_ids back to (B, M*L, …) so the outer
+               aggregation logic remains unchanged.
+        """
+
+        # ------------------------------------------------------------------
+        # 1. Encode context & build KV cache
+        # ------------------------------------------------------------------
+        context_embeddings = self.token_embedder(input_ids_context)
+        if hasattr(self, "dtype"):
+            context_embeddings = context_embeddings.to(self.dtype)
+
+        encoded_context = self.context_encoder(context_embeddings)
 
         context_outputs = self.context_forward(encoded_context)
-        past_key_values = context_outputs.past_key_values
+        cache: InputAwareDynamicCache = context_outputs.past_key_values
 
-        # for now let's just do a single completion at a time
-        losses = []
-        logits = []
-        input_ids = []
-        for comp_embed_idx in range(completion_embeddings.shape[1]):
-            this_input_ids = input_ids_completion[:, comp_embed_idx, :]
-            comp_embed = completion_embeddings[:, comp_embed_idx, :]
-            concat_embeds = torch.cat((encoded_context, comp_embed), dim=1)
-            context_mask = torch.full((1, encoded_context.shape[1]), self.ignore_index, device=input_ids_completion.device)
-            labels = torch.cat((context_mask, this_input_ids), dim=1)
-            outputs = super().forward(
-                input_ids = None,
-                labels = labels,
-                attention_mask = None,
-                position_ids = None,
-                past_key_values = None,
-                inputs_embeds = concat_embeds,
-                use_cache = False,
-                output_attentions = False,
-                output_hidden_states = False,
-                return_dict = True,
-            )
-            losses.append(outputs.loss)
-            logits.append(outputs.logits[:, encoded_context.shape[1]:])
-            input_ids.append(this_input_ids)
-        outputs.loss = torch.stack(losses).mean()
-        outputs.logits = torch.cat(logits, dim=1)
-        outputs.input_ids = torch.cat(input_ids, dim=1)
+        # ------------------------------------------------------------------
+        # 2. Tile cache for each completion
+        # ------------------------------------------------------------------
+        batch_size, n_completions, comp_len = input_ids_completion.shape  # B, M, L
+        if n_completions > 1:
+            cache.batch_repeat_interleave(n_completions)  # in‑place
+
+        # ------------------------------------------------------------------
+        # 3. Flatten completions and build labels / masks
+        # ------------------------------------------------------------------
+        flat_input_ids = input_ids_completion.view(batch_size * n_completions, comp_len)
+
+        # Labels: ignore PAD tokens
+        flat_labels = flat_input_ids.clone()
+        flat_labels[flat_labels == self.tokenizer.pad_token_id] = self.ignore_index
+
+        # ------------------------------------------------------------------
+        # 4. Single decoder pass for all completions
+        # ------------------------------------------------------------------
+        outputs = super().forward(
+            input_ids=flat_input_ids,
+            attention_mask=None,
+            labels=flat_labels,
+            past_key_values=cache,
+            use_cache=True,  # we pass a cache, so keep this True
+            output_attentions=False,
+            output_hidden_states=False,
+            return_dict=True,
+        )
+
+        # ------------------------------------------------------------------
+        # 5. Reshape results back to (B, M*L, …) so caller code is unchanged
+        # ------------------------------------------------------------------
+        logits = outputs.logits  # (B*M, L, vocab)
+        logits = logits.view(batch_size, n_completions * comp_len, -1)
+
+        outputs.logits = logits
+        outputs.input_ids = flat_input_ids.view(batch_size, n_completions * comp_len)
+        # loss is already aggregated inside `outputs` (over non‑ignored tokens)
         return outputs
     
 
@@ -258,8 +279,8 @@ class ContextEncoderMixin:
     def reformat_inputs_for_context_encoding(self, input_ids):
         """
         Transforms a packed batch into the requried format for the context encoder.
+        Should be used for debugging only.
         """
-        print("Should be used for debugging only")
         assert input_ids.shape[0] == 1
         sep_id = self.tokenizer.sep_token_id # marks end of a single sequence
         doc_start_id = self.tokenizer.bos_token_id # marks start of a document

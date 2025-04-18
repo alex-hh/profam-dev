@@ -1159,9 +1159,11 @@ class BaseFamilyLitModule(BaseLitModule):
             labels=batch["labels"],
             **forward_kwargs,
         )
+        batch["input_ids"] = outputs.input_ids
+        batch['labels'] = outputs.input_ids
         loss = outputs.loss
         # TODO: handle ds-level metrics for train batches which can include multiple datasets
-        # self.log_metrics(batch, outputs, "train", log_global=True)
+        self.log_metrics(batch, outputs, "train", log_global=True)
         self.log(
             "train/n_seqs",
             (batch["input_ids"] == self.tokenizer.sep_token_id)
