@@ -86,10 +86,10 @@ import glob
 
 def create_struct_token_idx(json_dir):
     with open(os.path.join(json_dir, "index.csv"), "w") as f:
-        f.write("accession, filename\n")
-
-
-        for jpath in glob.glob(f"{json_dir}.json"):
+        f.write("accession,filename\n")
+        for i, jpath in enumerate(glob.glob(f"{json_dir}/*.json")):
+            if i % 10 == 0:
+                print(f"processed {i} jsons")
             acc2tok = json.load(open(jpath, "r"))
             accessions = acc2tok.keys()
             fname = os.path.basename(jpath).split(".")[0]
@@ -111,8 +111,9 @@ def get_accession2json(json_dir):
 def main(args):
     token_jsons = sorted(glob.glob(f"{args.token_json_dir}/*.json"))
     parquets = glob.glob(args.parquet_pattern)
-    index = pd.read_csv(args.index_path)
     acc2json = get_accession2json(args.token_json_dir)
+    index = pd.read_csv(args.index_path)
+    
     assert len(token_jsons)
     if args.task_index != -1:
         batch_size = len(token_jsons) // args.num_tasks
@@ -127,29 +128,32 @@ def main(args):
         df = pd.read_parquet(p)
 
 if __name__=="__main__":
-    parser = argparse.ArgumentParser
+    parser = argparse.ArgumentParser()
     parser.add_argument(
-        name="--task_index",
+        "--task_index",
         type=int,
         default=-1
     )
     parser.add_argument(
-        name="--num_tasks",
+        "--num_tasks",
         type=int,
         default=1
     )
     parser.add_argument(
-        name="--token_json_dir",
+        "--token_json_dir",
         default = "../data/foldseek/foldseek_s50_struct/bio2token_tokens"
     )
 
     parser.add_argument(
-        name="--parquet_pattern",
+        "--parquet_pattern",
         default="data/foldseek/foldseek_s50_struct/*.parquet"
     )
 
     parser.add_argument(
-        name="--index_path",
+        "--index_path",
         default="data/foldseek/foldseek_s50_struct/index.csv",
         help="path to csv file which maps accession to parquet filename"
     )
+    
+    args = parser.parse_args()
+    main(args)
