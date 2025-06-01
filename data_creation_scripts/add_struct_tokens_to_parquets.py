@@ -122,7 +122,6 @@ def main(args):
     token_jsons = sorted(glob.glob(f"{args.token_json_dir}/*.json"))
     parquets = sorted(glob.glob(args.parquet_pattern))
     acc2json = get_accession2json(args.token_json_dir)
-    index = pd.read_csv(args.index_path)
 
     assert len(token_jsons) > 0, "No token JSON files found"
     assert len(parquets) > 0, "No parquet files found"
@@ -154,21 +153,25 @@ def main(args):
         # Collect all unique accessions needed from this parquet and group by JSON file
         json_to_row_accession_pairs = defaultdict(list)
         missing_accessions = set()
-        
+        accession_counter = 0
+        matched_accession_counter = 0
         for row_idx, row in df.iterrows():
             sequences = row['sequences']
             accessions = row['accessions']
-            
+            accession_counter += len(accessions)
             for seq_idx, (seq, acc) in enumerate(zip(sequences, accessions)):
                 if acc in acc2json:
+                    matched_accession_counter += 1
                     json_file = acc2json[acc]
                     json_to_row_accession_pairs[json_file].append((row_idx, seq_idx, acc, len(seq)))
                 else:
                     missing_accessions.add(acc)
         
+        print(f"Found {matched_accession_counter} of {accession_counter} accessions")
         if missing_accessions:
             print(f"Warning: {len(missing_accessions)} accessions not found in JSON index")
             print(f"First few missing: {list(missing_accessions)[:10]}")
+            print(f'example json keys: {list(acc2json.keys())[:10]}')
         
         # Process one JSON file at a time
         for json_file, row_acc_pairs in json_to_row_accession_pairs.items():
