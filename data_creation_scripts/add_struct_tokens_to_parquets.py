@@ -92,6 +92,8 @@ import json
 import pandas as pd
 import glob
 import numpy as np
+import pyarrow as pa
+import pyarrow.parquet as pq
 from collections import defaultdict
 
 def create_struct_token_idx(json_dir):
@@ -300,7 +302,8 @@ def main(args):
             output_path = os.path.join(output_dir, os.path.basename(p))
         else:
             output_path = p
-        df.to_parquet(output_path, index=False)
+        table = pa.Table.from_pandas(df)
+        pq.write_table(table, output_path)
         print(f"Saved updated parquet to: {output_path}")
 
 if __name__=="__main__":
