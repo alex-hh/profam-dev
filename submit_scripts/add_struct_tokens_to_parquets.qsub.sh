@@ -1,10 +1,10 @@
 #!/bin/bash
 
-#$ -l tmem=7.9G
-#$ -l h_vmem=7.9G
+#$ -l tmem=3.9G
+#$ -l h_vmem=3.9G
 #$ -l h_rt=23:55:30
 #$ -S /bin/bash
-#$ -N indexJsons
+#$ -N debugStruct
 #$ -o /SAN/orengolab/cath_plm/ProFam/qsub_logs/
 #$ -wd /SAN/orengolab/cath_plm/ProFam/profam
 # -t 1

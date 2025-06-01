@@ -319,12 +319,12 @@ if __name__=="__main__":
 
     parser.add_argument(
         "--parquet_pattern",
-        default="data/foldseek/foldseek_s50_struct/*.parquet"
+        default="../data/foldseek/foldseek_s50_struct/*.parquet"
     )
 
     parser.add_argument(
         "--index_path",
-        default="data/foldseek/foldseek_s50_struct/index.csv",
+        default="../data/foldseek/foldseek_s50_struct/index.csv",
         help="path to csv file which maps accession to parquet filename"
     )
     
