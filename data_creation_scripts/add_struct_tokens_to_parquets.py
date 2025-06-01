@@ -242,10 +242,10 @@ def main(args):
                     
                     # Update the dataframe row with tokens (only if all sequences have been processed)
                     if all(token is not None for token in n_tokens):
-                        df.at[row_idx, 'N_bio2t'] = np.array(n_tokens, dtype=object)
-                        df.at[row_idx, 'CA_bio2t'] = np.array(ca_tokens, dtype=object)
-                        df.at[row_idx, 'C_bio2t'] = np.array(c_tokens, dtype=object)
-                        df.at[row_idx, 'O_bio2t'] = np.array(o_tokens, dtype=object)
+                        df.at[row_idx, 'N_bio2t'] = n_tokens
+                        df.at[row_idx, 'CA_bio2t'] = ca_tokens
+                        df.at[row_idx, 'C_bio2t'] = c_tokens
+                        df.at[row_idx, 'O_bio2t'] = o_tokens
                         processed_rows.add(row_idx)
                 
                 else:
@@ -269,10 +269,10 @@ def main(args):
                             current_c_tokens[seq_idx] = tokens_reshaped[:, 2]
                             current_o_tokens[seq_idx] = tokens_reshaped[:, 3]
                             
-                            df.at[row_idx, 'N_bio2t'] = np.array(current_n_tokens, dtype=object)
-                            df.at[row_idx, 'CA_bio2t'] = np.array(current_ca_tokens, dtype=object)
-                            df.at[row_idx, 'C_bio2t'] = np.array(current_c_tokens, dtype=object)
-                            df.at[row_idx, 'O_bio2t'] = np.array(current_o_tokens, dtype=object)
+                            df.at[row_idx, 'N_bio2t'] = current_n_tokens
+                            df.at[row_idx, 'CA_bio2t'] = current_ca_tokens
+                            df.at[row_idx, 'C_bio2t'] = current_c_tokens
+                            df.at[row_idx, 'O_bio2t'] = current_o_tokens
         
         # Fill any remaining unprocessed rows with zeros
         for row_idx in range(len(df)):
@@ -290,10 +290,10 @@ def main(args):
                     c_tokens.append(np.zeros(seq_len, dtype=np.uint16))
                     o_tokens.append(np.zeros(seq_len, dtype=np.uint16))
                 
-                df.at[row_idx, 'N_bio2t'] = np.array(n_tokens, dtype=object)
-                df.at[row_idx, 'CA_bio2t'] = np.array(ca_tokens, dtype=object)
-                df.at[row_idx, 'C_bio2t'] = np.array(c_tokens, dtype=object)
-                df.at[row_idx, 'O_bio2t'] = np.array(o_tokens, dtype=object)
+                df.at[row_idx, 'N_bio2t'] = n_tokens
+                df.at[row_idx, 'CA_bio2t'] = ca_tokens
+                df.at[row_idx, 'C_bio2t'] = c_tokens
+                df.at[row_idx, 'O_bio2t'] = o_tokens
         
         # Save updated parquet file
         if not args.overwrite:
