@@ -18,5 +18,5 @@ echo "#################### QSUB SCRIPT END  ####################"
 conda activate venvPF
 export ROOT_DIR='/SAN/orengolab/cath_plm/ProFam/profam'
 export PYTHONPATH=$ROOT_DIR:$PYTHONPATH
-python data_creation_scripts/add_struct_tokens_to_parquets
+python data_creation_scripts/add_struct_tokens_to_parquets.py
 date
