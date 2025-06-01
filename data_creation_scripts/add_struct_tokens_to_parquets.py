@@ -97,7 +97,7 @@ import pyarrow.parquet as pq
 from collections import defaultdict
 
 def create_struct_token_idx(json_dir):
-    with open(os.path.join(json_dir, "../bio2token_index.csv"), "w") as f:
+    with open(os.path.join(json_dir, "bio2token_index.csv"), "w") as f:
         f.write("accession,filename\n")
         for i, jpath in enumerate(glob.glob(f"{json_dir}/*.json")):
             if i % 10 == 0:
@@ -109,10 +109,10 @@ def create_struct_token_idx(json_dir):
                 f.write(f"{acc.strip()},{fname}\n")
                 
 def get_accession2json(json_dir):
-    index_path = f"{json_dir}/../bio2token_index.csv"
-    if not os.path.exists(f"{json_dir}/../bio2token_index.csv"):
+    index_path = f"{json_dir}/bio2token_index.csv"
+    if not os.path.exists(f"{json_dir}/bio2token_index.csv"):
         create_struct_token_idx(json_dir)
-    accession2json = pd.read_csv(f"{json_dir}/../bio2token_index.csv")
+    accession2json = pd.read_csv(f"{json_dir}/bio2token_index.csv")
     accession2json = dict(zip(
         accession2json.accession,
         accession2json.filename
