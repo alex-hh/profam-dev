@@ -56,6 +56,7 @@ from src.data.objects import ProteinDocument
 from src.data.processors import (
     ProteinDocumentPreprocessor,
     backbone_coords_from_example,
+    backbone_tokens_from_example,
 )
 from src.data.tokenizers import ProFamTokenizer
 from src.utils.utils import np_random
@@ -523,21 +524,21 @@ class StructureDocumentMixin:
         # we assume sequence processing and structure token processing are consistent.
         # later we will check that everything ends up the same length - which is important
         # because otherwise incorrect config could easily lead to misalignment
-        if structure_tokens_col is not None:
-            structure_tokens_iterator = example[structure_tokens_col]
-            if structure_tokens_col == "msta_3di":
-                # TODO: fix this; Hardcoded for now until we support aligning all representations
-                structure_tokens = [
-                    structure_tokens_iterator[i].replace("-", "").lower()
-                    for i in sequence_ids
-                ]
-            else:
-                structure_tokens = [
-                    structure_tokens_iterator[i].lower() for i in sequence_ids
-                ]
-        else:
-            # in fill missing values this gets set to mask, which in collate gets set to -100 in labels
-            structure_tokens = None
+        # if structure_tokens_col is not None:
+        #     structure_tokens_iterator = example[structure_tokens_col]
+        #     if structure_tokens_col == "msta_3di":
+        #         # TODO: fix this; Hardcoded for now until we support aligning all representations
+        #         structure_tokens = [
+        #             structure_tokens_iterator[i].replace("-", "").lower()
+        #             for i in sequence_ids
+        #         ]
+        #     else:
+        #         structure_tokens = [
+        #             structure_tokens_iterator[i].lower() for i in sequence_ids
+        #         ]
+        # else:
+        #     # in fill missing values this gets set to mask, which in collate gets set to -100 in labels
+        #     structure_tokens = None
         if "N" in example:
             coords, is_pdb = backbone_coords_from_example(
                 example, sequence_col=sequence_col
@@ -545,22 +546,28 @@ class StructureDocumentMixin:
             coords = [coords[i] for i in sequence_ids]
             plddts = example["plddts"]
             plddts = [plddts[i] for i in sequence_ids]
+
         else:
             # TODO: support aligned coords, plddts
             coords = None
             plddts = None
+        if 'CA_bio2t' in example:
+            backbone_tokens = backbone_tokens_from_example(example)
+        else:
+            backbone_tokens = None
 
         return ProteinDocument(
             sequences=sequences,
             accessions=accessions,
             plddts=plddts,
             backbone_coords=coords,
-            structure_tokens=structure_tokens,
+            structure_tokens=backbone_tokens,
             representative_accession=example[identifier_col]
             if infer_representative_from_identifier
             else None,
             original_size=len(example["sequences"]),
             identifier=example[identifier_col],
+            
         )
 
     def _build_document(self, example):

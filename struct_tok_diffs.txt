@@ -1,0 +1,236 @@
+diff --git a/configs/constants/profam.yaml b/configs/constants/profam.yaml
+index d30559d9e..953ed579c 100644
+--- a/configs/constants/profam.yaml
++++ b/configs/constants/profam.yaml
+@@ -31,4 +31,7 @@ structure_features:
+   - aa_mask
+   - plddts
+   - structure_mask
++  - N_bio2t
+   - CA_bio2t
++  - C_bio2t
++  - O_bio2t
+diff --git a/configs/data/foldseek_s50_bio2token_interleaved.yaml b/configs/data/foldseek_s50_bio2token_interleaved.yaml
+index d4d8cd8dd..a0aae302d 100644
+--- a/configs/data/foldseek_s50_bio2token_interleaved.yaml
++++ b/configs/data/foldseek_s50_bio2token_interleaved.yaml
+@@ -31,7 +31,7 @@ dataset_builders:
+         document_token: "[AFDB]"
+ 
+   foldseek_s50_bio2token_interleaved_val:
+-    _target_: src.data.builders.StructureDocumentIterableDataset
++    _target_: src.data.builders.StructureDocumentMapDataset
+     name: foldseek_s50_bio2token_interleaved_val
+ 
+     cfg:
+@@ -54,11 +54,11 @@ dataset_builders:
+         max_tokens_per_example: 8192
+         document_token: "[AFDB]"
+ 
+-batch_size: 1
++batch_size: 5
+ data_dir: ${paths.data_dir}
+ val_dataset_batch_sizes:
+   foldseek_s50_bio2token_interleaved_val: 1
+ num_workers: null # None means use all available CPU cores
+ feature_names: ${constants.structure_features}
+ total_num_train_samples: 1900000
+-pack_to_max_tokens: 10000
++pack_to_max_tokens: null
+diff --git a/configs/experiment/inverse_folding/foldseek_bio2token_inverse_folding.yaml b/configs/experiment/inverse_folding/foldseek_bio2token_inverse_folding.yaml
+index 5849a38ac..d4355a45e 100644
+--- a/configs/experiment/inverse_folding/foldseek_bio2token_inverse_folding.yaml
++++ b/configs/experiment/inverse_folding/foldseek_bio2token_inverse_folding.yaml
+@@ -22,14 +22,14 @@ trainer:
+   val_check_interval: 1.0  # number of BATCHES: not steps
+   check_val_every_n_epoch: 1
+   num_sanity_val_steps: 2
+-  tokens_per_document: ${data.pack_to_max_tokens}
++  tokens_per_document: 8192 #${data.pack_to_max_tokens}
+ 
+ model:
+   scheduler_name: "inverse_sqrt"  # inverse_sqrt, cosine, ...
+   num_warmup_steps: 1000
+   scoring_max_tokens: 10240
+   embed_coords: True
+-  pass_res_pos_in_doc_as_position_ids: true
++  pass_res_pos_in_doc_as_position_ids: false
+   lr: 1e-3
+ 
+ logger:
+diff --git a/src/constants.py b/src/constants.py
+index acc393356..20ba1d03a 100644
+--- a/src/constants.py
++++ b/src/constants.py
+@@ -95,8 +95,10 @@ TOKENIZED_FEATURE_TYPES = {
+     "ds_name": Value(dtype="string"),
+     "identifier": Value(dtype="string"),
+     "batch_size": Value(dtype="int32"),
++    "N_bio2t": Sequence(feature=Value(dtype="int32"), length=-1),
+     "CA_bio2t": Sequence(feature=Value(dtype="int32"), length=-1),
+-
++    "C_bio2t": Sequence(feature=Value(dtype="int32"), length=-1),
++    "O_bio2t": Sequence(feature=Value(dtype="int32"), length=-1),
+ }
+ 
+ ARRAY_TYPES = (Sequence, _ArrayXD)
+diff --git a/src/data/builders/hf_datasets.py b/src/data/builders/hf_datasets.py
+index 9f65eb3d9..4bef91043 100644
+--- a/src/data/builders/hf_datasets.py
++++ b/src/data/builders/hf_datasets.py
+@@ -56,6 +56,7 @@ from src.data.objects import ProteinDocument
+ from src.data.processors import (
+     ProteinDocumentPreprocessor,
+     backbone_coords_from_example,
++    backbone_tokens_from_example,
+ )
+ from src.data.tokenizers import ProFamTokenizer
+ from src.utils.utils import np_random
+@@ -523,21 +524,21 @@ class StructureDocumentMixin:
+         # we assume sequence processing and structure token processing are consistent.
+         # later we will check that everything ends up the same length - which is important
+         # because otherwise incorrect config could easily lead to misalignment
+-        if structure_tokens_col is not None:
+-            structure_tokens_iterator = example[structure_tokens_col]
+-            if structure_tokens_col == "msta_3di":
+-                # TODO: fix this; Hardcoded for now until we support aligning all representations
+-                structure_tokens = [
+-                    structure_tokens_iterator[i].replace("-", "").lower()
+-                    for i in sequence_ids
+-                ]
+-            else:
+-                structure_tokens = [
+-                    structure_tokens_iterator[i].lower() for i in sequence_ids
+-                ]
+-        else:
+-            # in fill missing values this gets set to mask, which in collate gets set to -100 in labels
+-            structure_tokens = None
++        # if structure_tokens_col is not None:
++        #     structure_tokens_iterator = example[structure_tokens_col]
++        #     if structure_tokens_col == "msta_3di":
++        #         # TODO: fix this; Hardcoded for now until we support aligning all representations
++        #         structure_tokens = [
++        #             structure_tokens_iterator[i].replace("-", "").lower()
++        #             for i in sequence_ids
++        #         ]
++        #     else:
++        #         structure_tokens = [
++        #             structure_tokens_iterator[i].lower() for i in sequence_ids
++        #         ]
++        # else:
++        #     # in fill missing values this gets set to mask, which in collate gets set to -100 in labels
++        #     structure_tokens = None
+         if "N" in example:
+             coords, is_pdb = backbone_coords_from_example(
+                 example, sequence_col=sequence_col
+@@ -545,22 +546,28 @@ class StructureDocumentMixin:
+             coords = [coords[i] for i in sequence_ids]
+             plddts = example["plddts"]
+             plddts = [plddts[i] for i in sequence_ids]
++
+         else:
+             # TODO: support aligned coords, plddts
+             coords = None
+             plddts = None
++        if 'CA_bio2t' in example:
++            backbone_tokens = backbone_tokens_from_example(example)
++        else:
++            backbone_tokens = None
+ 
+         return ProteinDocument(
+             sequences=sequences,
+             accessions=accessions,
+             plddts=plddts,
+             backbone_coords=coords,
+-            structure_tokens=structure_tokens,
++            structure_tokens=backbone_tokens,
+             representative_accession=example[identifier_col]
+             if infer_representative_from_identifier
+             else None,
+             original_size=len(example["sequences"]),
+             identifier=example[identifier_col],
++            
+         )
+ 
+     def _build_document(self, example):
+diff --git a/src/data/objects.py b/src/data/objects.py
+index c20fc592b..7ed80618a 100644
+--- a/src/data/objects.py
++++ b/src/data/objects.py
+@@ -275,7 +275,7 @@ class ProteinDocument:
+     interleaved_coords_masks: Optional[
+         List[np.ndarray]
+     ] = None  # if interleaving, indicates which coords are available at each sequence position
+-    structure_tokens: Optional[List[str]] = None
++    structure_tokens: Optional[List[np.ndarray]] = None
+     struct_is_pdb: Optional[List[np.ndarray]] = None
+     # L x 2, boolean mask for modality (0: sequence, 1: structure)
+     # really tells us about what we are predicting: we could condition on e.g. sequence within interleaved structure.
+diff --git a/src/data/processors/__init__.py b/src/data/processors/__init__.py
+index 84696603d..e9ce82912 100644
+--- a/src/data/processors/__init__.py
++++ b/src/data/processors/__init__.py
+@@ -3,4 +3,5 @@ from .preprocessing import (
+     PreprocessingConfig,
+     ProteinDocumentPreprocessor,
+     backbone_coords_from_example,
++    backbone_tokens_from_example
+ )
+diff --git a/src/data/processors/preprocessing.py b/src/data/processors/preprocessing.py
+index 797a334f6..1c11800f5 100644
+--- a/src/data/processors/preprocessing.py
++++ b/src/data/processors/preprocessing.py
+@@ -126,6 +126,20 @@ def backbone_coords_from_example(
+ 
+     return coords, is_pdb
+ 
++def backbone_tokens_from_example(example):
++    all_backbone_tokens = []
++    for ix in range(len(example["N_bio2t"])):
++        ns = example["N_bio2t"][ix]
++        cas = example["CA_bio2t"][ix]
++        cs = example["C_bio2t"][ix]
++        oxys = example["O_bio2t"][ix]
++        backbone_tokens = np.zeros((len(ns), 4), dtype=np.int16)
++        backbone_tokens[:, 0] = ns
++        backbone_tokens[:, 1] = cas
++        backbone_tokens[:, 2] = cs
++        backbone_tokens[:, 3] = oxys
++        all_backbone_tokens.append(backbone_tokens)
++    return all_backbone_tokens
+ 
+ class ProteinDocumentPreprocessor:
+     """
+diff --git a/src/data/processors/transforms.py b/src/data/processors/transforms.py
+index 93c893694..1a5b6bc92 100644
+--- a/src/data/processors/transforms.py
++++ b/src/data/processors/transforms.py
+@@ -549,10 +549,12 @@ def interleave_structure_sequence(
+     interleaved_modality_masks = []
+     total_tokens = tokenizer.num_start_tokens
+     for ix, seq in enumerate(proteins.sequences):
+-        if proteins.structure_tokens is not None:
++        if (proteins.structure_tokens is not None
++            and isinstance(proteins.structure_tokens[ix], str)
++            ) :
+             seq_3d = proteins.structure_tokens[ix]
+         else:
+-            seq_3d = tokenizer.mask_token_id * len(seq)
++            seq_3d = ''.join([tokenizer.mask_token] * len(seq))
+         if proteins.backbone_coords is not None:
+             xyz = proteins.backbone_coords[ix]
+             coords_mask = proteins.backbone_coords_masks[ix]
+@@ -566,10 +568,10 @@ def interleave_structure_sequence(
+         positions = proteins.residue_positions[ix]
+         # TODO: monitor max_tokens
+         assert (
+-            len(seq) == len(xyz) == len(plddts)
+-        ), f"seq {seq} length != xyz shape {xyz.shape[0]} or plddts {plddts.shape[0]}"  # n.b. special tokens can screw this up
++            len(seq) == len(xyz) == len(plddts) == len(seq_3d)
++        ), (f"seq {seq} length != xyz shape {xyz.shape[0]} or plddts {plddts.shape[0]} or seq_3d {seq_3d}")  # n.b. special tokens can screw this up
+         assert isinstance(positions, list)
+-        if coin_flip < structure_first_prob:
++        if coin_flip <= structure_first_prob:
+             interleaved_sequences.append(seq_3d + tokenizer.seq_struct_sep_token + seq)
+             interleaved_positions.append(
+                 positions + [-1] + positions

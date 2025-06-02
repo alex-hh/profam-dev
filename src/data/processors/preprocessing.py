@@ -126,6 +126,20 @@ def backbone_coords_from_example(
 
     return coords, is_pdb
 
+def backbone_tokens_from_example(example):
+    all_backbone_tokens = []
+    for ix in range(len(example["N_bio2t"])):
+        ns = example["N_bio2t"][ix]
+        cas = example["CA_bio2t"][ix]
+        cs = example["C_bio2t"][ix]
+        oxys = example["O_bio2t"][ix]
+        backbone_tokens = np.zeros((len(ns), 4), dtype=np.int16)
+        backbone_tokens[:, 0] = ns
+        backbone_tokens[:, 1] = cas
+        backbone_tokens[:, 2] = cs
+        backbone_tokens[:, 3] = oxys
+        all_backbone_tokens.append(backbone_tokens)
+    return all_backbone_tokens
 
 class ProteinDocumentPreprocessor:
     """

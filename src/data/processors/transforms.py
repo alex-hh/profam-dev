@@ -549,10 +549,12 @@ def interleave_structure_sequence(
     interleaved_modality_masks = []
     total_tokens = tokenizer.num_start_tokens
     for ix, seq in enumerate(proteins.sequences):
-        if proteins.structure_tokens is not None:
+        if (proteins.structure_tokens is not None
+            and isinstance(proteins.structure_tokens[ix], str)
+            ) :
             seq_3d = proteins.structure_tokens[ix]
         else:
-            seq_3d = tokenizer.mask_token_id * len(seq)
+            seq_3d = ''.join([tokenizer.mask_token] * len(seq))
         if proteins.backbone_coords is not None:
             xyz = proteins.backbone_coords[ix]
             coords_mask = proteins.backbone_coords_masks[ix]
@@ -566,10 +568,10 @@ def interleave_structure_sequence(
         positions = proteins.residue_positions[ix]
         # TODO: monitor max_tokens
         assert (
-            len(seq) == len(xyz) == len(plddts)
-        ), f"seq {seq} length != xyz shape {xyz.shape[0]} or plddts {plddts.shape[0]}"  # n.b. special tokens can screw this up
+            len(seq) == len(xyz) == len(plddts) == len(seq_3d)
+        ), (f"seq {seq} length != xyz shape {xyz.shape[0]} or plddts {plddts.shape[0]} or seq_3d {seq_3d}")  # n.b. special tokens can screw this up
         assert isinstance(positions, list)
-        if coin_flip < structure_first_prob:
+        if coin_flip <= structure_first_prob:
             interleaved_sequences.append(seq_3d + tokenizer.seq_struct_sep_token + seq)
             interleaved_positions.append(
                 positions + [-1] + positions
