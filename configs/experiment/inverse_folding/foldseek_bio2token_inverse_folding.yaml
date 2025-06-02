@@ -1,0 +1,41 @@
+# @package _global_
+
+# TODO: should be possible to filter on the fly examples with sequence length < max_tokens
+# to execute this experiment run:
+# python train.py experiment=foldseek_small
+
+defaults:
+  # - /extra_callbacks@extra_callbacks.esmfold_if: esmfold_if
+  # - /extra_callbacks@extra_callbacks.esmfold_if_high_plddt: esmfold_if
+  - override /callbacks: default_with_shuffle
+  - override /data: foldseek_s50_bio2token_interleaved
+  - override /model: llama_small
+
+tags: ["foldseek_if"]
+
+seed: 12345
+
+trainer:
+  min_epochs: 10
+  max_epochs: 10000
+  gradient_clip_val: 1.0
+  val_check_interval: 1.0  # number of BATCHES: not steps
+  check_val_every_n_epoch: 1
+  num_sanity_val_steps: 2
+  tokens_per_document: ${data.pack_to_max_tokens}
+
+model:
+  scheduler_name: "inverse_sqrt"  # inverse_sqrt, cosine, ...
+  num_warmup_steps: 1000
+  scoring_max_tokens: 10240
+  embed_coords: True
+  pass_res_pos_in_doc_as_position_ids: true
+  lr: 1e-3
+
+logger:
+  wandb:
+    tags: ${tags}
+    group: "inverse_folding"
+
+float32_matmul_precision: high
+experiment_group: inverse_folding

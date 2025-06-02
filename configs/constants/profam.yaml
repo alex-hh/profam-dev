@@ -31,3 +31,4 @@ structure_features:
   - aa_mask
   - plddts
   - structure_mask
+  - CA_bio2t
