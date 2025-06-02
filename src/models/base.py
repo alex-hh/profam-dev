@@ -553,9 +553,9 @@ class BaseFamilyLitModule(BaseLitModule):
         all_lls = []
         forward_kwargs = self.get_forward_kwargs(
             {
-                "residue_index": input_residue_index, 
+                "residue_index": input_residue_index,
                 "coords": coords,
-                "struct_token_ids": input_struct_token_ids
+                "struct_token_ids": input_struct_token_ids,
             }
         )
         outputs = self.model(input_ids=input_ids, use_cache=True, **forward_kwargs)
@@ -587,8 +587,11 @@ class BaseFamilyLitModule(BaseLitModule):
             if self.embed_coords:
                 assert coords is not None
                 raise NotImplementedError("Coords not yet supported for mutant scoring")
-                
-            if self.max_struct_token_idx is not None and completion_struct_token_ids is not None:
+
+            if (
+                self.max_struct_token_idx is not None
+                and completion_struct_token_ids is not None
+            ):
                 # fmt: off
                 this_struct_token_ids = completion_struct_token_ids[
                     :, batch_start: batch_start + batch_size, :L_mini_batch
@@ -668,15 +671,21 @@ class BaseFamilyLitModule(BaseLitModule):
             if self.embed_coords:
                 assert coords is not None
                 raise NotImplementedError("Coords not yet supported for mutant scoring")
-                
+
             if self.max_struct_token_idx is not None:
-                if input_struct_token_ids is not None and completion_struct_token_ids is not None:
+                if (
+                    input_struct_token_ids is not None
+                    and completion_struct_token_ids is not None
+                ):
                     this_struct_token_ids = torch.cat(
-                        [input_struct_token_ids, completion_struct_token_ids[:, completion_ix]],
+                        [
+                            input_struct_token_ids,
+                            completion_struct_token_ids[:, completion_ix],
+                        ],
                         dim=1,
                     )[..., :L_mini_batch]
                     forward_kwargs["struct_token_ids"] = this_struct_token_ids
-                
+
             outputs = self.model(
                 input_ids=this_input_ids, use_cache=False, **forward_kwargs
             )

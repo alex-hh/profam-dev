@@ -315,7 +315,7 @@ class WrappedHFModelWithPositionEmbeddingsMixin:
             model_kwargs["residue_index"] = torch.cat(
                 [model_kwargs["residue_index"], new_residue_index], dim=-1
             )
-            
+
         # Update structure token IDs if necessary
         if self.max_struct_token_idx is not None and "struct_token_ids" in model_kwargs:
             # For new tokens, we just use a default structure token ID (0)
@@ -439,11 +439,13 @@ class WrappedHFModelWithPositionEmbeddingsMixin:
             assert coords.ndim == 4, coords.shape  # b, l, n, 3
             coords_embeds = self.coords_embedding(coords.flatten(start_dim=-2))
             inputs_embeds += coords_embeds
-            
+
         # Add structure token embeddings if provided
         if self.max_struct_token_idx is not None:
             if struct_token_ids is not None:
-                assert struct_token_ids.shape == input_ids.shape, "Structure token IDs must have the same shape as input IDs"
+                assert (
+                    struct_token_ids.shape == input_ids.shape
+                ), "Structure token IDs must have the same shape as input IDs"
                 struct_embeds = self.struct_token_idx_embedding(struct_token_ids)
                 inputs_embeds = inputs_embeds + struct_embeds
 
