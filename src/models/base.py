@@ -505,6 +505,7 @@ class BaseFamilyLitModule(BaseLitModule):
         self.max_res_pos_in_seq = self.tokenizer.max_res_pos_in_seq
         self.embed_coords = embed_coords
         self.embed_sequence_index = self.model.embed_sequence_index
+        self.max_struct_token_idx = getattr(self.model, "max_struct_token_idx", None)
 
     def get_forward_kwargs(self, batch):
         forward_kwargs = {}
@@ -514,6 +515,8 @@ class BaseFamilyLitModule(BaseLitModule):
         if self.embed_residue_index:
             assert batch["residue_index"] is not None
             forward_kwargs["residue_index"] = batch["residue_index"]
+        if self.max_struct_token_idx is not None and "struct_token_ids" in batch:
+            forward_kwargs["struct_token_ids"] = batch["struct_token_ids"]
         return forward_kwargs
 
     def trim_eval_batch(self, seqs_ids):
@@ -538,6 +541,8 @@ class BaseFamilyLitModule(BaseLitModule):
         input_residue_index: Optional[torch.LongTensor] = None,
         coords: Optional[torch.FloatTensor] = None,
         completion_residue_index: Optional[torch.LongTensor] = None,
+        input_struct_token_ids: Optional[torch.LongTensor] = None,
+        completion_struct_token_ids: Optional[torch.LongTensor] = None,
         batch_size: int = 1,
         verbose: bool = False,
     ):
@@ -547,7 +552,11 @@ class BaseFamilyLitModule(BaseLitModule):
         # https://github.com/huggingface/transformers/blob/67a4ef89d4ddbfd7d61e479359a1b609e5ee9843/src/transformers/models/mistral/modeling_mistral.py#L1233
         all_lls = []
         forward_kwargs = self.get_forward_kwargs(
-            {"residue_index": input_residue_index, "coords": coords}
+            {
+                "residue_index": input_residue_index, 
+                "coords": coords,
+                "struct_token_ids": input_struct_token_ids
+            }
         )
         outputs = self.model(input_ids=input_ids, use_cache=True, **forward_kwargs)
         past_key_values = (
@@ -578,6 +587,14 @@ class BaseFamilyLitModule(BaseLitModule):
             if self.embed_coords:
                 assert coords is not None
                 raise NotImplementedError("Coords not yet supported for mutant scoring")
+                
+            if self.max_struct_token_idx is not None and completion_struct_token_ids is not None:
+                # fmt: off
+                this_struct_token_ids = completion_struct_token_ids[
+                    :, batch_start: batch_start + batch_size, :L_mini_batch
+                               ].reshape(-1, L_mini_batch)
+                # fmt: on
+                forward_kwargs["struct_token_ids"] = this_struct_token_ids
 
             actual_batch_size = this_input_ids.shape[0]
             cache = InputAwareDynamicCache.from_legacy_cache(past_key_values)
@@ -611,6 +628,8 @@ class BaseFamilyLitModule(BaseLitModule):
         input_residue_index: Optional[torch.LongTensor] = None,
         coords: Optional[torch.FloatTensor] = None,
         completion_residue_index: Optional[torch.LongTensor] = None,
+        input_struct_token_ids: Optional[torch.LongTensor] = None,
+        completion_struct_token_ids: Optional[torch.LongTensor] = None,
         verbose: bool = False,
     ):
         # input_ids is b, L; completion_ids is b, n, L
@@ -649,6 +668,15 @@ class BaseFamilyLitModule(BaseLitModule):
             if self.embed_coords:
                 assert coords is not None
                 raise NotImplementedError("Coords not yet supported for mutant scoring")
+                
+            if self.max_struct_token_idx is not None:
+                if input_struct_token_ids is not None and completion_struct_token_ids is not None:
+                    this_struct_token_ids = torch.cat(
+                        [input_struct_token_ids, completion_struct_token_ids[:, completion_ix]],
+                        dim=1,
+                    )[..., :L_mini_batch]
+                    forward_kwargs["struct_token_ids"] = this_struct_token_ids
+                
             outputs = self.model(
                 input_ids=this_input_ids, use_cache=False, **forward_kwargs
             )
@@ -672,6 +700,8 @@ class BaseFamilyLitModule(BaseLitModule):
         coords: Optional[torch.FloatTensor] = None,
         input_residue_index: Optional[torch.LongTensor] = None,
         completion_residue_index: Optional[torch.LongTensor] = None,
+        input_struct_token_ids: Optional[torch.LongTensor] = None,
+        completion_struct_token_ids: Optional[torch.LongTensor] = None,
     ):
         assert (
             input_ids.shape[0] == 1
@@ -687,6 +717,8 @@ class BaseFamilyLitModule(BaseLitModule):
                 coords=coords,
                 input_residue_index=input_residue_index,
                 completion_residue_index=completion_residue_index,
+                input_struct_token_ids=input_struct_token_ids,
+                completion_struct_token_ids=completion_struct_token_ids,
             )
         else:
             return self._score_seqs_no_cache(
@@ -696,6 +728,8 @@ class BaseFamilyLitModule(BaseLitModule):
                 coords=coords,
                 input_residue_index=input_residue_index,
                 completion_residue_index=completion_residue_index,
+                input_struct_token_ids=input_struct_token_ids,
+                completion_struct_token_ids=completion_struct_token_ids,
             )
 
     def _sample_seqs(
@@ -710,6 +744,7 @@ class BaseFamilyLitModule(BaseLitModule):
         ] = None,  # maximum length of inputs plus completions
         input_residue_index: Optional[torch.LongTensor] = None,
         input_coords: Optional[torch.FloatTensor] = None,
+        input_struct_token_ids: Optional[torch.LongTensor] = None,
         include_prompt_in_output: bool = False,
         fixed_length: Optional[int] = None,
         greedy: bool = False,
@@ -794,6 +829,7 @@ class BaseFamilyLitModule(BaseLitModule):
                 {
                     "residue_index": input_residue_index,
                     "coords": input_coords,
+                    "struct_token_ids": input_struct_token_ids,
                 }
             )
             # TemperatureLogitsWarper
@@ -934,6 +970,8 @@ class BaseFamilyLitModule(BaseLitModule):
             batch["completion_ids"],
             input_residue_index=batch.get("residue_index", None),
             completion_residue_index=batch.get("completion_residue_index", None),
+            input_struct_token_ids=batch.get("struct_token_ids", None),
+            completion_struct_token_ids=batch.get("completion_struct_token_ids", None),
             use_cache=self.use_kv_cache_for_scoring,
             batch_size=1,
             # (self.scoring_max_tokens - L_prompt) // L

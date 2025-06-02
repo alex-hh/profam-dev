@@ -74,6 +74,7 @@ class WrappedHFModelWithPositionEmbeddingsMixin:
         pass_res_pos_in_seq_as_position_ids: bool = False,
         pass_res_pos_in_doc_as_position_ids: bool = False,
         max_seq_pos_in_doc: int = 1024,
+        max_struct_token_idx: Optional[int] = None,
     ):
         super().__init__(config)
         self.tokenizer = tokenizer
@@ -95,6 +96,7 @@ class WrappedHFModelWithPositionEmbeddingsMixin:
         self.pass_constant_position_ids = pass_constant_position_ids
         self.pass_res_pos_in_seq_as_position_ids = pass_res_pos_in_seq_as_position_ids
         self.pass_res_pos_in_doc_as_position_ids = pass_res_pos_in_doc_as_position_ids
+        self.max_struct_token_idx = max_struct_token_idx
         assert (
             sum(
                 [
@@ -121,6 +123,11 @@ class WrappedHFModelWithPositionEmbeddingsMixin:
         if self.embed_sequence_index:
             self.sequence_index_embedding = nn.Embedding(
                 self.max_seq_pos_in_doc,
+                embedding_dim,
+            )
+        if self.max_struct_token_idx is not None:
+            self.struct_token_idx_embedding = nn.Embedding(
+                self.max_struct_token_idx,
                 embedding_dim,
             )
 
@@ -151,6 +158,7 @@ class WrappedHFModelWithPositionEmbeddingsMixin:
         cache_position=None,
         use_cache=True,
         coords=None,
+        struct_token_ids=None,
         **kwargs,
     ):
         """Build inputs dictionary for next step in generation, given full input_ids (
@@ -223,6 +231,14 @@ class WrappedHFModelWithPositionEmbeddingsMixin:
                 residue_index[:, cache_position]
                 if past_key_values is not None
                 else residue_index
+            )
+
+        # Handle structure token IDs if they are provided
+        if self.max_struct_token_idx is not None and struct_token_ids is not None:
+            inputs["struct_token_ids"] = (
+                struct_token_ids[:, cache_position]
+                if past_key_values is not None
+                else struct_token_ids
             )
 
         # N.B. in case we have self.embed_sequence_index True, this is computed from input its cache in model.forward
@@ -298,6 +314,22 @@ class WrappedHFModelWithPositionEmbeddingsMixin:
             )
             model_kwargs["residue_index"] = torch.cat(
                 [model_kwargs["residue_index"], new_residue_index], dim=-1
+            )
+            
+        # Update structure token IDs if necessary
+        if self.max_struct_token_idx is not None and "struct_token_ids" in model_kwargs:
+            # For new tokens, we just use a default structure token ID (0)
+            # In practice, the struct_token_ids would be populated based on a specific logic
+            # depending on what the structure tokens represent
+            bsz = model_kwargs["struct_token_ids"].shape[0]
+            model_kwargs["struct_token_ids"] = torch.cat(
+                [
+                    model_kwargs["struct_token_ids"],
+                    torch.zeros(bsz, num_new_tokens, dtype=torch.long).to(
+                        model_kwargs["struct_token_ids"].device
+                    ),
+                ],
+                dim=-1,
             )
 
         if self.embed_coords:
@@ -386,6 +418,7 @@ class WrappedHFModelWithPositionEmbeddingsMixin:
         input_ids: Optional[torch.LongTensor],
         residue_index: Optional[torch.LongTensor] = None,
         coords: Optional[torch.FloatTensor] = None,
+        struct_token_ids: Optional[torch.LongTensor] = None,
         start_sequence_index: Optional[Union[int, torch.Tensor]] = None,
     ):
         # we assume (which is case for e.g. gpt2 and mistral)
@@ -406,6 +439,13 @@ class WrappedHFModelWithPositionEmbeddingsMixin:
             assert coords.ndim == 4, coords.shape  # b, l, n, 3
             coords_embeds = self.coords_embedding(coords.flatten(start_dim=-2))
             inputs_embeds += coords_embeds
+            
+        # Add structure token embeddings if provided
+        if self.max_struct_token_idx is not None:
+            if struct_token_ids is not None:
+                assert struct_token_ids.shape == input_ids.shape, "Structure token IDs must have the same shape as input IDs"
+                struct_embeds = self.struct_token_idx_embedding(struct_token_ids)
+                inputs_embeds = inputs_embeds + struct_embeds
 
         if self.embed_sequence_index:
             assert start_sequence_index is not None
@@ -455,6 +495,7 @@ class WrappedHFModelWithPositionEmbeddingsMixin:
         output_hidden_states: Optional[bool] = None,
         return_dict: Optional[bool] = None,
         coords: Optional[torch.FloatTensor] = None,
+        struct_token_ids: Optional[torch.LongTensor] = None,
         **kwargs,  # e.g. labels
     ):
         assert (
@@ -481,6 +522,7 @@ class WrappedHFModelWithPositionEmbeddingsMixin:
             input_ids,
             residue_index=residue_index,
             coords=coords,
+            struct_token_ids=struct_token_ids,
             start_sequence_index=start_sequence_index[:, None]
             if start_sequence_index is not None
             else None,  # broadcast to input ids
