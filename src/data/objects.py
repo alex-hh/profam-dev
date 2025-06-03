@@ -195,7 +195,6 @@ class Protein:
             backbone_coords=coords,
             backbone_coords_mask=None,  # TODO: for cif files we can get mask - c.f. evogvp
             structure_tokens=structure_tokens,
-            numerical_structure_tokens=None,
         )
 
     def clone(self, **kwargs):

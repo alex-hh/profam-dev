@@ -95,10 +95,6 @@ TOKENIZED_FEATURE_TYPES = {
     "ds_name": Value(dtype="string"),
     "identifier": Value(dtype="string"),
     "batch_size": Value(dtype="int32"),
-    # "N_bio2t": Sequence(feature=Value(dtype="int32"), length=-1),
-    # "CA_bio2t": Sequence(feature=Value(dtype="int32"), length=-1),
-    # "C_bio2t": Sequence(feature=Value(dtype="int32"), length=-1),
-    # "O_bio2t": Sequence(feature=Value(dtype="int32"), length=-1),
     "numerical_structure_tokens": Array2D(dtype="int32", shape=(None, 4)),
 }
 

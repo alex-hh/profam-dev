@@ -127,7 +127,7 @@ def backbone_coords_from_example(
     return coords, is_pdb
 
 
-def backbone_tokens_from_example(example):
+def numerical_structure_tokens_from_example(example):
     all_backbone_tokens = []
     for ix in range(len(example["N_bio2t"])):
         ns = example["N_bio2t"][ix]

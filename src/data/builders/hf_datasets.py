@@ -56,7 +56,7 @@ from src.data.objects import ProteinDocument
 from src.data.processors import (
     ProteinDocumentPreprocessor,
     backbone_coords_from_example,
-    backbone_tokens_from_example,
+    numerical_structure_tokens_from_example,
 )
 from src.data.tokenizers import ProFamTokenizer
 from src.utils.utils import np_random
@@ -539,7 +539,7 @@ class StructureDocumentMixin:
                     structure_tokens_iterator[i].replace("-", "").lower()
                     for i in sequence_ids
                 ]
-            else:  # Generic handler for other string based structure tokens
+            else:
                 string_structure_tokens = [
                     structure_tokens_iterator[i].lower() for i in sequence_ids
                 ]
@@ -557,17 +557,19 @@ class StructureDocumentMixin:
             coords = None
             plddts = None
         if "CA_bio2t" in example:
-            numerical_backbone_tokens = backbone_tokens_from_example(example)
+            numerical_structure_tokens = numerical_structure_tokens_from_example(
+                example
+            )
         else:
-            numerical_backbone_tokens = None
+            numerical_structure_tokens = None
 
         return ProteinDocument(
             sequences=sequences,
             accessions=accessions,
             plddts=plddts,
             backbone_coords=coords,
-            structure_tokens=string_structure_tokens,  # Assign string tokens here
-            numerical_structure_tokens=numerical_backbone_tokens,  # Assign numerical tokens here
+            structure_tokens=string_structure_tokens,
+            numerical_structure_tokens=numerical_structure_tokens,
             representative_accession=example[identifier_col]
             if infer_representative_from_identifier
             else None,
