@@ -32,7 +32,7 @@ model:
   pass_res_pos_in_doc_as_position_ids: false
   embed_residue_index: False
   embed_sequence_index: False
-  max_struct_token_idx: 2048
+  max_struct_token_idx: 4095
   lr: 1e-3
 
 logger:
