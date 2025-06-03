@@ -1,6 +1,6 @@
 import os
 
-from datasets.features import Array3D, Sequence, Value, Array2D
+from datasets.features import Array2D, Array3D, Sequence, Value
 from datasets.features.features import _ArrayXD
 
 BASEDIR = os.path.abspath(os.path.dirname(os.path.dirname(__file__)))

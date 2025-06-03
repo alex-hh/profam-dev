@@ -549,26 +549,37 @@ def interleave_structure_sequence(
     interleaved_modality_masks = []
     total_tokens = tokenizer.num_start_tokens
     # New list to store numerical structure tokens if they are not strings
-    interleaved_numerical_structure_tokens = [] 
+    interleaved_numerical_structure_tokens = []
 
     for ix, seq in enumerate(proteins.sequences):
         # Determine if we are using numerical structure tokens or string-based (e.g., 3Di)
-        using_numerical_tokens = proteins.numerical_structure_tokens is not None and proteins.numerical_structure_tokens[ix] is not None
-        using_string_tokens = proteins.structure_tokens is not None and proteins.structure_tokens[ix] is not None
+        using_numerical_tokens = (
+            proteins.numerical_structure_tokens is not None
+            and proteins.numerical_structure_tokens[ix] is not None
+        )
+        using_string_tokens = (
+            proteins.structure_tokens is not None
+            and proteins.structure_tokens[ix] is not None
+        )
 
         if using_numerical_tokens:
             # Numerical tokens (L x 4 array)
             # seq_3d for interleaving with AA sequence will be mask tokens
-            seq_3d_str_representation = ''.join([tokenizer.mask_token] * len(seq))
+            seq_3d_str_representation = "".join([tokenizer.mask_token] * len(seq))
             current_numerical_struct_tokens = proteins.numerical_structure_tokens[ix]
-            assert current_numerical_struct_tokens.ndim == 2 and current_numerical_struct_tokens.shape[0] == len(seq)
+            assert (
+                current_numerical_struct_tokens.ndim == 2
+                and current_numerical_struct_tokens.shape[0] == len(seq)
+            )
         elif using_string_tokens:
             # String tokens (e.g., 3Di)
             seq_3d_str_representation = proteins.structure_tokens[ix]
-            current_numerical_struct_tokens = None # No separate numerical tokens in this case
+            current_numerical_struct_tokens = (
+                None  # No separate numerical tokens in this case
+            )
         else:
             # No structure tokens provided, use mask tokens for seq_3d
-            seq_3d_str_representation = ''.join([tokenizer.mask_token] * len(seq))
+            seq_3d_str_representation = "".join([tokenizer.mask_token] * len(seq))
             current_numerical_struct_tokens = None
 
         if proteins.backbone_coords is not None:
@@ -585,10 +596,12 @@ def interleave_structure_sequence(
         # TODO: monitor max_tokens
         assert (
             len(seq) == len(xyz) == len(plddts) == len(seq_3d_str_representation)
-        ), (f"seq {seq} length != xyz shape {xyz.shape[0]} or plddts {plddts.shape[0]} or seq_3d {seq_3d_str_representation}")  # n.b. special tokens can screw this up
+        ), f"seq {seq} length != xyz shape {xyz.shape[0]} or plddts {plddts.shape[0]} or seq_3d {seq_3d_str_representation}"  # n.b. special tokens can screw this up
         assert isinstance(positions, list)
         if coin_flip <= structure_first_prob:
-            interleaved_sequences.append(seq_3d_str_representation + tokenizer.seq_struct_sep_token + seq)
+            interleaved_sequences.append(
+                seq_3d_str_representation + tokenizer.seq_struct_sep_token + seq
+            )
             interleaved_positions.append(
                 positions + [-1] + positions
             )  # 1 will be added to positions in tokenizer so we use -1
@@ -632,20 +645,36 @@ def interleave_structure_sequence(
                 # The shape of current_numerical_struct_tokens is (L, num_atoms)
                 # Padding should be (1, num_atoms)
                 num_atoms = current_numerical_struct_tokens.shape[1]
-                sep_padding_numerical = np.full((1, num_atoms), tokenizer.pad_token_id if hasattr(tokenizer, 'pad_token_id') else 0, dtype=current_numerical_struct_tokens.dtype)
+                sep_padding_numerical = np.full(
+                    (1, num_atoms),
+                    tokenizer.pad_token_id if hasattr(tokenizer, "pad_token_id") else 0,
+                    dtype=current_numerical_struct_tokens.dtype,
+                )
                 # Structure first, then separator, then sequence (no numerical tokens for AA sequence part)
                 interleaved_numerical_structure_tokens.append(
-                    np.concatenate([
-                        current_numerical_struct_tokens, 
-                        sep_padding_numerical, 
-                        np.full_like(current_numerical_struct_tokens, tokenizer.pad_token_id if hasattr(tokenizer, 'pad_token_id') else 0) # For the AA sequence part
-                        ], axis=0)
+                    np.concatenate(
+                        [
+                            current_numerical_struct_tokens,
+                            sep_padding_numerical,
+                            np.full_like(
+                                current_numerical_struct_tokens,
+                                tokenizer.pad_token_id
+                                if hasattr(tokenizer, "pad_token_id")
+                                else 0,
+                            ),  # For the AA sequence part
+                        ],
+                        axis=0,
+                    )
                 )
-            elif interleaved_numerical_structure_tokens: # If list was initialized but this one is string based
-                 interleaved_numerical_structure_tokens.append(None) 
+            elif (
+                interleaved_numerical_structure_tokens
+            ):  # If list was initialized but this one is string based
+                interleaved_numerical_structure_tokens.append(None)
 
         else:
-            interleaved_sequences.append(seq + tokenizer.seq_struct_sep_token + seq_3d_str_representation)
+            interleaved_sequences.append(
+                seq + tokenizer.seq_struct_sep_token + seq_3d_str_representation
+            )
             interleaved_positions.append(positions + [-1] + positions)
             interleaved_plddts.append(
                 np.concatenate(
@@ -678,17 +707,31 @@ def interleave_structure_sequence(
             )
             if using_numerical_tokens:
                 num_atoms = current_numerical_struct_tokens.shape[1]
-                sep_padding_numerical = np.full((1, num_atoms), tokenizer.pad_token_id if hasattr(tokenizer, 'pad_token_id') else 0, dtype=current_numerical_struct_tokens.dtype)
+                sep_padding_numerical = np.full(
+                    (1, num_atoms),
+                    tokenizer.pad_token_id if hasattr(tokenizer, "pad_token_id") else 0,
+                    dtype=current_numerical_struct_tokens.dtype,
+                )
                 # Sequence first (no numerical tokens), then separator, then structure tokens
                 interleaved_numerical_structure_tokens.append(
-                    np.concatenate([
-                        np.full_like(current_numerical_struct_tokens, tokenizer.pad_token_id if hasattr(tokenizer, 'pad_token_id') else 0), # For the AA sequence part
-                        sep_padding_numerical, 
-                        current_numerical_struct_tokens
-                        ], axis=0)
+                    np.concatenate(
+                        [
+                            np.full_like(
+                                current_numerical_struct_tokens,
+                                tokenizer.pad_token_id
+                                if hasattr(tokenizer, "pad_token_id")
+                                else 0,
+                            ),  # For the AA sequence part
+                            sep_padding_numerical,
+                            current_numerical_struct_tokens,
+                        ],
+                        axis=0,
+                    )
                 )
-            elif interleaved_numerical_structure_tokens: # If list was initialized but this one is string based
-                 interleaved_numerical_structure_tokens.append(None)
+            elif (
+                interleaved_numerical_structure_tokens
+            ):  # If list was initialized but this one is string based
+                interleaved_numerical_structure_tokens.append(None)
 
         assert not "[" in seq
         total_tokens += len(seq) * 2 + 2  # +1 for each separator
@@ -701,8 +744,12 @@ def interleave_structure_sequence(
             interleaved_structure_coords_masks = interleaved_structure_coords_masks[:-1]
             interleaved_sequence_coords_masks = interleaved_sequence_coords_masks[:-1]
             interleaved_modality_masks = interleaved_modality_masks[:-1]
-            if interleaved_numerical_structure_tokens: # Make sure to truncate this new list as well
-                interleaved_numerical_structure_tokens = interleaved_numerical_structure_tokens[:-1]
+            if (
+                interleaved_numerical_structure_tokens
+            ):  # Make sure to truncate this new list as well
+                interleaved_numerical_structure_tokens = (
+                    interleaved_numerical_structure_tokens[:-1]
+                )
             assert (
                 len(interleaved_sequences) > 0
             ), f"Cannot fit any sequences in max_tokens sequence length {len(seq)} (becomes {len(seq) * 2 + 2}) max {max_tokens}"
@@ -716,8 +763,10 @@ def interleave_structure_sequence(
         backbone_coords_masks=interleaved_structure_coords_masks,
         interleaved_coords_masks=interleaved_sequence_coords_masks,
         modality_masks=interleaved_modality_masks,
-        structure_tokens=None, # String structure tokens are now part of interleaved_sequences
-        numerical_structure_tokens=interleaved_numerical_structure_tokens if interleaved_numerical_structure_tokens else None, 
+        structure_tokens=None,  # String structure tokens are now part of interleaved_sequences
+        numerical_structure_tokens=interleaved_numerical_structure_tokens
+        if interleaved_numerical_structure_tokens
+        else None,
     )
 
 

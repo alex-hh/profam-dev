@@ -305,7 +305,8 @@ class ProFamTokenizer(PreTrainedTokenizerFast):
                 pad_to_length=tokenized.input_ids.shape[-1],
             ).astype(np.int32)
             assert (
-                tokenized.data["numerical_structure_tokens"].shape[0] == tokenized.input_ids.shape[0]
+                tokenized.data["numerical_structure_tokens"].shape[0]
+                == tokenized.input_ids.shape[0]
             ), f"{tokenized.data['numerical_structure_tokens'].shape[0]} != {tokenized.input_ids.shape[0]}"
 
         if proteins.original_size is not None:

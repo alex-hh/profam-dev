@@ -515,8 +515,13 @@ class BaseFamilyLitModule(BaseLitModule):
         if self.embed_residue_index:
             assert batch["residue_index"] is not None
             forward_kwargs["residue_index"] = batch["residue_index"]
-        if self.max_struct_token_idx is not None and "numerical_structure_tokens" in batch:
-            forward_kwargs["numerical_structure_tokens"] = batch["numerical_structure_tokens"]
+        if (
+            self.max_struct_token_idx is not None
+            and "numerical_structure_tokens" in batch
+        ):
+            forward_kwargs["numerical_structure_tokens"] = batch[
+                "numerical_structure_tokens"
+            ]
         return forward_kwargs
 
     def trim_eval_batch(self, seqs_ids):

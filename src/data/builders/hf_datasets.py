@@ -532,13 +532,15 @@ class StructureDocumentMixin:
         string_structure_tokens = None
         if structure_tokens_col is not None:
             structure_tokens_iterator = example[structure_tokens_col]
-            if structure_tokens_col == "msta_3di": # Example: handling for string-based 3Di tokens
+            if (
+                structure_tokens_col == "msta_3di"
+            ):  # Example: handling for string-based 3Di tokens
                 string_structure_tokens = [
                     structure_tokens_iterator[i].replace("-", "").lower()
                     for i in sequence_ids
                 ]
-            else: # Generic handler for other string based structure tokens
-                 string_structure_tokens = [
+            else:  # Generic handler for other string based structure tokens
+                string_structure_tokens = [
                     structure_tokens_iterator[i].lower() for i in sequence_ids
                 ]
 
@@ -554,7 +556,7 @@ class StructureDocumentMixin:
             # TODO: support aligned coords, plddts
             coords = None
             plddts = None
-        if 'CA_bio2t' in example:
+        if "CA_bio2t" in example:
             numerical_backbone_tokens = backbone_tokens_from_example(example)
         else:
             numerical_backbone_tokens = None
@@ -564,14 +566,13 @@ class StructureDocumentMixin:
             accessions=accessions,
             plddts=plddts,
             backbone_coords=coords,
-            structure_tokens=string_structure_tokens, # Assign string tokens here
-            numerical_structure_tokens=numerical_backbone_tokens, # Assign numerical tokens here
+            structure_tokens=string_structure_tokens,  # Assign string tokens here
+            numerical_structure_tokens=numerical_backbone_tokens,  # Assign numerical tokens here
             representative_accession=example[identifier_col]
             if infer_representative_from_identifier
             else None,
             original_size=len(example["sequences"]),
             identifier=example[identifier_col],
-            
         )
 
     def _build_document(self, example):
