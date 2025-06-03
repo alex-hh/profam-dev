@@ -28,8 +28,11 @@ model:
   scheduler_name: "inverse_sqrt"  # inverse_sqrt, cosine, ...
   num_warmup_steps: 1000
   scoring_max_tokens: 10240
-  embed_coords: True
+  embed_coords: false
   pass_res_pos_in_doc_as_position_ids: false
+  embed_residue_index: False
+  embed_sequence_index: False
+  max_struct_token_idx: 2048
   lr: 1e-3
 
 logger:

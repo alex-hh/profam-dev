@@ -36,6 +36,7 @@ class LlamaLitModule(BaseFamilyLitModule):
         max_sequence_index: int = 1024,
         optimizer: str = "adamw",
         override_optimizer_on_load: bool = False,
+        max_struct_token_idx: Optional[int] = None,
     ) -> None:
         """
         From the paper:
@@ -44,7 +45,8 @@ class LlamaLitModule(BaseFamilyLitModule):
         of 2000 steps, and decay final learning rate down to 10% of the peak learning rate (3e-4-1.5e-4).
         We use a weight decay of 0.1 and gradient clipping of 1.0.
         """
-        if (tokenizer.embed_residue_index or embed_coords,):
+        
+        if (tokenizer.embed_residue_index or embed_coords or max_struct_token_idx is not None):
             # had to remove these as they break testing
             # assert embed_residue_index == tokenizer.embed_residue_index
             # assert max_res_pos_in_seq == tokenizer.max_res_pos_in_seq
@@ -59,6 +61,7 @@ class LlamaLitModule(BaseFamilyLitModule):
                 pass_constant_position_ids=pass_constant_position_ids,
                 pass_res_pos_in_seq_as_position_ids=pass_res_pos_in_seq_as_position_ids,
                 pass_res_pos_in_doc_as_position_ids=pass_res_pos_in_doc_as_position_ids,
+                max_struct_token_idx=max_struct_token_idx,
             )
         else:
             model = LlamaForCausalLM(config)

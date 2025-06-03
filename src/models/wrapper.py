@@ -542,7 +542,7 @@ class WrappedHFModelWithPositionEmbeddingsMixin:
             input_ids,
             residue_index=residue_index,
             coords=coords,
-            struct_token_ids=struct_token_ids,
+            struct_token_ids=struct_token_ids or kwargs.get("numerical_structure_tokens", None),
             start_sequence_index=start_sequence_index[:, None]
             if start_sequence_index is not None
             else None,  # broadcast to input ids
