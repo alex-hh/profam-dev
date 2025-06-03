@@ -169,7 +169,7 @@ class ProFamTokenizer(PreTrainedTokenizerFast):
         padding="longest",
         max_length: Optional[int] = None,
         add_final_sep: bool = True,
-        # TODO: allow custom fill value for coord / plddt padding?
+        # TODO: allow custom fill value for coord / plddt / numerical_structure_tokens padding?
         allow_unk: bool = False,
     ):
         """Encode a list of sequences into a single sequence of sequences tensor."""
@@ -188,7 +188,6 @@ class ProFamTokenizer(PreTrainedTokenizerFast):
             concatenated_seqs,
             truncation=False,  # shouldnt be necessary: bisection should handle
             return_tensors="np",  # https://huggingface.co/docs/datasets/nlp_process#map
-            # padding="longest",
             padding=padding,
             add_special_tokens=False,
             max_length=max_length,
@@ -296,6 +295,18 @@ class ProFamTokenizer(PreTrainedTokenizerFast):
             assert (
                 tokenized.data["plddts"].shape[0] == tokenized.input_ids.shape[0]
             ), f"{tokenized.data['plddts'].shape[0]} != {tokenized.input_ids.shape[0]}"
+
+        if proteins.numerical_structure_tokens is not None:
+            tokenized.data["numerical_structure_tokens"] = concatenate_pad_array(
+                proteins.numerical_structure_tokens,
+                fill_value=self.pad_token_id,  # Use pad_token_id for consistency with other tokenization
+                num_start_tokens=self.num_start_tokens,
+                num_end_tokens=num_end_tokens,
+                pad_to_length=tokenized.input_ids.shape[-1],
+            ).astype(np.int32)
+            assert (
+                tokenized.data["numerical_structure_tokens"].shape[0] == tokenized.input_ids.shape[0]
+            ), f"{tokenized.data['numerical_structure_tokens'].shape[0]} != {tokenized.input_ids.shape[0]}"
 
         if proteins.original_size is not None:
             tokenized.data["original_size"] = proteins.original_size

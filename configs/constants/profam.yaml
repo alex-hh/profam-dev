@@ -31,7 +31,8 @@ structure_features:
   - aa_mask
   - plddts
   - structure_mask
-  - N_bio2t
-  - CA_bio2t
-  - C_bio2t
-  - O_bio2t
+  # - N_bio2t
+  # - CA_bio2t
+  # - C_bio2t
+  # - O_bio2t
+  - numerical_structure_tokens

@@ -18,7 +18,7 @@ dataset_builders:
       identifier_col: fam_id
       file_type: parquet
       minimum_sequences: null
-      structure_tokens_col: CA_bio2t
+      structure_tokens_col: null
       infer_representative_from_identifier: true
 
     preprocessor:
@@ -29,6 +29,7 @@ dataset_builders:
         _target_: src.data.processors.PreprocessingConfig
         max_tokens_per_example: 8192
         document_token: "[AFDB]"
+        padding: "max_length"
 
   foldseek_s50_bio2token_interleaved_val:
     _target_: src.data.builders.StructureDocumentMapDataset
@@ -42,7 +43,7 @@ dataset_builders:
       identifier_col: fam_id
       file_type: parquet
       minimum_sequences: null
-      structure_tokens_col: CA_bio2t
+      structure_tokens_col: null
       infer_representative_from_identifier: true
 
     preprocessor:
@@ -53,6 +54,7 @@ dataset_builders:
         _target_: src.data.processors.PreprocessingConfig
         max_tokens_per_example: 8192
         document_token: "[AFDB]"
+        padding: "max_length"
 
 batch_size: 5
 data_dir: ${paths.data_dir}

@@ -97,6 +97,7 @@ class WrappedHFModelWithPositionEmbeddingsMixin:
         self.pass_res_pos_in_seq_as_position_ids = pass_res_pos_in_seq_as_position_ids
         self.pass_res_pos_in_doc_as_position_ids = pass_res_pos_in_doc_as_position_ids
         self.max_struct_token_idx = max_struct_token_idx
+        self.num_structure_token_atoms = 4 
         assert (
             sum(
                 [
@@ -127,7 +128,7 @@ class WrappedHFModelWithPositionEmbeddingsMixin:
             )
         if self.max_struct_token_idx is not None:
             self.struct_token_idx_embedding = nn.Embedding(
-                self.max_struct_token_idx,
+                self.max_struct_token_idx + 1, # Assuming tokens are 0-indexed up to max_struct_token_idx
                 embedding_dim,
             )
 
@@ -321,15 +322,25 @@ class WrappedHFModelWithPositionEmbeddingsMixin:
             # For new tokens, we just use a default structure token ID (0)
             # In practice, the struct_token_ids would be populated based on a specific logic
             # depending on what the structure tokens represent
-            bsz = model_kwargs["struct_token_ids"].shape[0]
+            current_struct_tokens = model_kwargs["struct_token_ids"]
+            bsz = current_struct_tokens.shape[0]
+            
+            # Determine the shape of new tokens based on whether struct_token_ids is 2D or 3D
+            if current_struct_tokens.ndim == 2: # B x L (string-like tokens)
+                new_tokens_shape = (bsz, num_new_tokens)
+            elif current_struct_tokens.ndim == 3: # B x L x num_atoms (numerical tokens)
+                new_tokens_shape = (bsz, num_new_tokens, self.num_structure_token_atoms)
+            else:
+                raise ValueError(f"Unsupported ndim for struct_token_ids: {current_struct_tokens.ndim}")
+
             model_kwargs["struct_token_ids"] = torch.cat(
                 [
-                    model_kwargs["struct_token_ids"],
-                    torch.zeros(bsz, num_new_tokens, dtype=torch.long).to(
-                        model_kwargs["struct_token_ids"].device
+                    current_struct_tokens,
+                    torch.zeros(new_tokens_shape, dtype=torch.long).to(
+                        current_struct_tokens.device
                     ),
                 ],
-                dim=-1,
+                dim=1, # Concatenate along the sequence length dimension
             )
 
         if self.embed_coords:
@@ -443,10 +454,17 @@ class WrappedHFModelWithPositionEmbeddingsMixin:
         # Add structure token embeddings if provided
         if self.max_struct_token_idx is not None:
             if struct_token_ids is not None:
-                assert (
-                    struct_token_ids.shape == input_ids.shape
-                ), "Structure token IDs must have the same shape as input IDs"
+                assert struct_token_ids.shape[1] == input_ids.shape[1], "Structure token IDs must have the same sequence length as input IDs"
+                # struct_token_ids can be B x L (for string-like tokens) or B x L x N_atoms (for numerical tokens)
+                assert struct_token_ids.ndim == 2 or struct_token_ids.ndim == 3, \
+                    f"struct_token_ids must be 2D or 3D, got {struct_token_ids.ndim}D"
+
                 struct_embeds = self.struct_token_idx_embedding(struct_token_ids)
+                if struct_embeds.ndim == 4: # B x L x N_atoms x D_embed
+                    # This means we have numerical tokens per atom that were embedded.
+                    # Take the mean across the atom dimension.
+                    struct_embeds = struct_embeds.mean(dim=2) # Now B x L x D_embed
+                
                 inputs_embeds = inputs_embeds + struct_embeds
 
         if self.embed_sequence_index:

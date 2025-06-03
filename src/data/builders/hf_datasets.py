@@ -203,7 +203,12 @@ class FileBasedHFProteinDataset(BaseProteinDataset):
                 allow_split_packed_documents=self.cfg.allow_split_packed_documents,
             )
         else:
-            preprocessed = self.preprocess_example(example_or_examples, tokenizer)
+            try:
+                preprocessed = self.preprocess_example(example_or_examples, tokenizer)
+            except Exception as e:
+                print(f"Error processing example: {e}")
+                print(f"Example: {example_or_examples}")
+                raise e
         preprocessed_filtered = {
             k: v for k, v in preprocessed.items() if k in feature_names
         }
@@ -309,8 +314,8 @@ class MemoryMappedHFProteinDataset(FileBasedHFProteinDataset):
 
         However as soon as your Dataset has an indices mapping (via Dataset.shuffle() for example),
         the speed can become 10x slower. This is because there is an extra step to get the row index
-        to read using the indices mapping, and most importantly, you aren’t reading contiguous chunks
-        of data anymore. To restore the speed, you’d need to rewrite the entire dataset on your disk
+        to read using the indices mapping, and most importantly, you aren't reading contiguous chunks
+        of data anymore. To restore the speed, you'd need to rewrite the entire dataset on your disk
         again using Dataset.flatten_indices(), which removes the indices mapping. This may take a lot
         of time depending on the size of your dataset though:
 
@@ -524,21 +529,19 @@ class StructureDocumentMixin:
         # we assume sequence processing and structure token processing are consistent.
         # later we will check that everything ends up the same length - which is important
         # because otherwise incorrect config could easily lead to misalignment
-        # if structure_tokens_col is not None:
-        #     structure_tokens_iterator = example[structure_tokens_col]
-        #     if structure_tokens_col == "msta_3di":
-        #         # TODO: fix this; Hardcoded for now until we support aligning all representations
-        #         structure_tokens = [
-        #             structure_tokens_iterator[i].replace("-", "").lower()
-        #             for i in sequence_ids
-        #         ]
-        #     else:
-        #         structure_tokens = [
-        #             structure_tokens_iterator[i].lower() for i in sequence_ids
-        #         ]
-        # else:
-        #     # in fill missing values this gets set to mask, which in collate gets set to -100 in labels
-        #     structure_tokens = None
+        string_structure_tokens = None
+        if structure_tokens_col is not None:
+            structure_tokens_iterator = example[structure_tokens_col]
+            if structure_tokens_col == "msta_3di": # Example: handling for string-based 3Di tokens
+                string_structure_tokens = [
+                    structure_tokens_iterator[i].replace("-", "").lower()
+                    for i in sequence_ids
+                ]
+            else: # Generic handler for other string based structure tokens
+                 string_structure_tokens = [
+                    structure_tokens_iterator[i].lower() for i in sequence_ids
+                ]
+
         if "N" in example:
             coords, is_pdb = backbone_coords_from_example(
                 example, sequence_col=sequence_col
@@ -552,16 +555,17 @@ class StructureDocumentMixin:
             coords = None
             plddts = None
         if 'CA_bio2t' in example:
-            backbone_tokens = backbone_tokens_from_example(example)
+            numerical_backbone_tokens = backbone_tokens_from_example(example)
         else:
-            backbone_tokens = None
+            numerical_backbone_tokens = None
 
         return ProteinDocument(
             sequences=sequences,
             accessions=accessions,
             plddts=plddts,
             backbone_coords=coords,
-            structure_tokens=backbone_tokens,
+            structure_tokens=string_structure_tokens, # Assign string tokens here
+            numerical_structure_tokens=numerical_backbone_tokens, # Assign numerical tokens here
             representative_accession=example[identifier_col]
             if infer_representative_from_identifier
             else None,

@@ -133,7 +133,7 @@ def backbone_tokens_from_example(example):
         cas = example["CA_bio2t"][ix]
         cs = example["C_bio2t"][ix]
         oxys = example["O_bio2t"][ix]
-        backbone_tokens = np.zeros((len(ns), 4), dtype=np.int16)
+        backbone_tokens = np.zeros((len(ns), 4), dtype=np.int32)
         backbone_tokens[:, 0] = ns
         backbone_tokens[:, 1] = cas
         backbone_tokens[:, 2] = cs

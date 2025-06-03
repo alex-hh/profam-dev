@@ -68,6 +68,7 @@ class Protein:
     backbone_coords: Optional[np.ndarray] = None
     backbone_coords_mask: Optional[np.ndarray] = None
     structure_tokens: Optional[str] = None
+    numerical_structure_tokens: Optional[np.ndarray] = None
 
     def __len__(self):
         return len(self.sequence)
@@ -75,6 +76,9 @@ class Protein:
     def __post_init__(self):
         struct_comp = (
             [self.structure_tokens] if self.structure_tokens is not None else None
+        )
+        numerical_struct_comp = (
+            [self.numerical_structure_tokens] if self.numerical_structure_tokens is not None else None
         )
         check_array_lengths(
             [self.sequence],
@@ -84,6 +88,7 @@ class Protein:
             if self.backbone_coords_mask is not None
             else None,
             struct_comp,
+            numerical_struct_comp,
         )
         if self.backbone_coords_mask is None and self.backbone_coords is not None:
             self.backbone_coords_mask = np.where(
@@ -188,6 +193,7 @@ class Protein:
             backbone_coords=coords,
             backbone_coords_mask=None,  # TODO: for cif files we can get mask - c.f. evogvp
             structure_tokens=structure_tokens,
+            numerical_structure_tokens=None,
         )
 
     def clone(self, **kwargs):
@@ -201,6 +207,7 @@ class Protein:
                 "backbone_coords_mask", self.backbone_coords_mask
             ),
             structure_tokens=kwargs.get("structure_tokens", self.structure_tokens),
+            numerical_structure_tokens=kwargs.get("numerical_structure_tokens", self.numerical_structure_tokens),
         )
 
     def slice_arrays(self, slice_or_indices):
@@ -221,6 +228,9 @@ class Protein:
             else None,
             structure_tokens=self.structure_tokens[slice_or_indices]
             if self.structure_tokens is not None
+            else None,
+            numerical_structure_tokens=self.numerical_structure_tokens[slice_or_indices]
+            if self.numerical_structure_tokens is not None
             else None,
         )
 
@@ -264,6 +274,7 @@ class ProteinDocument:
         "backbone_coords",
         "backbone_coords_masks",
         "structure_tokens",
+        "numerical_structure_tokens",
     ]
     sequences: List[str]
     accessions: Optional[List[str]] = None
@@ -275,7 +286,8 @@ class ProteinDocument:
     interleaved_coords_masks: Optional[
         List[np.ndarray]
     ] = None  # if interleaving, indicates which coords are available at each sequence position
-    structure_tokens: Optional[List[np.ndarray]] = None
+    structure_tokens: Optional[List[str]] = None # For string based tokens e.g. 3Di
+    numerical_structure_tokens: Optional[List[np.ndarray]] = None # For L x N_atom numerical tokens
     struct_is_pdb: Optional[List[np.ndarray]] = None
     # L x 2, boolean mask for modality (0: sequence, 1: structure)
     # really tells us about what we are predicting: we could condition on e.g. sequence within interleaved structure.
@@ -293,6 +305,7 @@ class ProteinDocument:
             "struct_is_pdb",
             "interleaved_coords_masks",
             "modality_masks",
+            "numerical_structure_tokens",
         ]:
             attr = getattr(self, field)
             if attr is not None and isinstance(attr[0], list):
@@ -306,6 +319,7 @@ class ProteinDocument:
                 self.backbone_coords_masks,
                 self.structure_tokens,
                 self.interleaved_coords_masks,
+                self.numerical_structure_tokens,
             )
         except AssertionError:
             print(
@@ -316,6 +330,7 @@ class ProteinDocument:
                 f"backbone_coords_masks: {self.backbone_coords_masks}",
                 f"structure_tokens: {self.structure_tokens}",
                 f"interleaved_coords_masks: {self.interleaved_coords_masks}",
+                f"numerical_structure_tokens: {self.numerical_structure_tokens}",
             )
             raise
         if self.backbone_coords_masks is None and self.backbone_coords is not None:
@@ -324,6 +339,24 @@ class ProteinDocument:
             ]
         if self.struct_is_pdb is not None:
             assert len(self.struct_is_pdb) == len(self.sequences)
+
+        if self.structure_tokens is not None:
+            assert len(self.structure_tokens) == len(self.sequences)
+            for i, seq_tok in enumerate(self.structure_tokens):
+                assert isinstance(seq_tok, str), f"structure_tokens must be List[str], got {type(seq_tok)}"
+                assert len(seq_tok) == len(self.sequences[i])
+
+        if self.numerical_structure_tokens is not None:
+            assert len(self.numerical_structure_tokens) == len(self.sequences)
+            for i, num_seq_tok in enumerate(self.numerical_structure_tokens):
+                assert isinstance(num_seq_tok, np.ndarray), f"numerical_structure_tokens must be List[np.ndarray], got {type(num_seq_tok)}"
+                assert num_seq_tok.ndim == 2, f"numerical_structure_tokens elements must be 2D arrays (L x num_atoms), got {num_seq_tok.ndim}D"
+                assert num_seq_tok.shape[0] == len(self.sequences[i]), f"Length mismatch for numerical_structure_tokens element {i}"
+                # We can add a check for num_seq_tok.shape[1] == 4 if it's always 4 atoms, or make it flexible
+
+        if self.modality_masks is not None:
+            assert len(self.modality_masks) == len(self.sequences)
+            # after interleaving, sequence length may not match original
 
     def __len__(self):
         return len(self.sequences)
@@ -430,6 +463,9 @@ class ProteinDocument:
             structure_tokens=self.structure_tokens.pop(index)
             if self.structure_tokens is not None
             else None,
+            numerical_structure_tokens=self.numerical_structure_tokens.pop(index)
+            if self.numerical_structure_tokens is not None
+            else None,
         )
 
     @classmethod
@@ -463,6 +499,9 @@ class ProteinDocument:
                 structure_tokens=self.structure_tokens[key]
                 if self.structure_tokens is not None
                 else None,
+                numerical_structure_tokens=self.numerical_structure_tokens[key]
+                if self.numerical_structure_tokens is not None
+                else None,
                 modality_masks=self.modality_masks[key]
                 if self.modality_masks is not None
                 else None,
@@ -492,6 +531,9 @@ class ProteinDocument:
                 structure_tokens=[self.structure_tokens[i] for i in key]
                 if self.structure_tokens is not None
                 else None,
+                numerical_structure_tokens=[self.numerical_structure_tokens[i] for i in key]
+                if self.numerical_structure_tokens is not None
+                else None,
                 representative_accession=self.representative_accession,
                 original_size=self.original_size,
                 modality_masks=[self.modality_masks[i] for i in key]
@@ -514,6 +556,9 @@ class ProteinDocument:
                 else None,
                 structure_tokens=self.structure_tokens[key]
                 if self.structure_tokens is not None
+                else None,
+                numerical_structure_tokens=self.numerical_structure_tokens[key]
+                if self.numerical_structure_tokens is not None
                 else None,
             )
         else:
@@ -554,43 +599,73 @@ class ProteinDocument:
             ]
             if self.interleaved_coords_masks is not None
             else None,
+            numerical_structure_tokens=[
+                tok[s] for tok, s in zip(self.numerical_structure_tokens, slices)
+            ]
+            if self.numerical_structure_tokens is not None
+            else None,
         )
 
     def __len__(self):
         return len(self.sequences)
 
     @property
-    def has_all_structure_arrays(self):
-        has_arrays = [
-            arr is not None
-            for arr in [
-                self.plddts,
-                self.backbone_coords,
-                self.backbone_coords_masks,
-                self.structure_tokens,
-            ]
-        ]
-        missing_arrays_msg = " ".join(
-            [
-                f"{name}: {missing}"
-                for name, missing in zip(
-                    ["plddts", "coords", "coords_masks", "tokens"], has_arrays
-                )
-            ]
+    def has_all_structure_arrays(self) -> bool:
+        return (
+            self.backbone_coords is not None
+            and self.plddts is not None
+            and (self.structure_tokens is not None or self.numerical_structure_tokens is not None)
+            and self.backbone_coords_masks is not None
         )
-        return all(has_arrays)
 
     def fill_missing_structure_arrays(
-        self, coords_fill=np.nan, plddts_fill=np.nan, tokens_fill="?"
-    ):
-        assert isinstance(tokens_fill, str)
+        self, coords_fill=np.nan, plddts_fill=np.nan, tokens_fill="?", tokenizer=None
+    ) -> "ProteinDocument":
+        """Fills missing structure arrays (coords, plddts, tokens) with specified fill values."""
+        # TODO: in future we may want to do something more sophisticated for tokens, e.g. sample from prior
+        # for now, we just use mask token
+        has_coords = self.backbone_coords is not None
+        has_plddts = self.plddts is not None
+        has_string_tokens = self.structure_tokens is not None
+        has_numerical_tokens = self.numerical_structure_tokens is not None
+
+        new_coords = []
+        new_plddts = []
+        new_string_tokens = []
+        new_numerical_tokens = []
+        new_coords_masks = []
+
+        for i, seq_len in enumerate(self.sequence_lengths):
+            new_coords.append(
+                self.backbone_coords[i]
+                if has_coords
+                else np.full((seq_len, 4, 3), coords_fill)
+            )
+            new_plddts.append(
+                self.plddts[i] if has_plddts else np.full((seq_len,), plddts_fill)
+            )
+            new_string_tokens.append(
+                self.structure_tokens[i]
+                if has_string_tokens
+                else "".join([tokens_fill] * seq_len)
+            )
+            new_numerical_tokens.append(
+                self.numerical_structure_tokens[i]
+                if has_numerical_tokens
+                # Use a different fill value or strategy if tokenizer.pad_token_id is not appropriate
+                else np.full((seq_len, 4), tokenizer.pad_token_id if hasattr(tokenizer, 'pad_token_id') else 0, dtype=np.int32) 
+            )
+            new_coords_masks.append(
+                self.backbone_coords_masks[i]
+                if has_coords
+                else np.zeros((seq_len, 4, 3))
+            )
         return self.clone(
-            plddts=self.plddts
-            or [np.full(len(seq), plddts_fill) for seq in self.sequences],
-            backbone_coords=self.backbone_coords
-            or [np.full((len(seq), 4, 3), coords_fill) for seq in self.sequences],
-            structure_tokens=self.structure_tokens
-            or [tokens_fill * len(seq) for seq in self.sequences],
+            backbone_coords=new_coords,
+            plddts=new_plddts,
+            structure_tokens=new_string_tokens,
+            numerical_structure_tokens=new_numerical_tokens,
+            backbone_coords_masks=new_coords_masks,
         )
 
     def clone(self, **kwargs):
@@ -632,6 +707,12 @@ class ProteinDocument:
                 "structure_tokens",
                 self.structure_tokens.copy()
                 if self.structure_tokens is not None
+                else None,
+            ),
+            numerical_structure_tokens=kwargs.pop(
+                "numerical_structure_tokens",
+                self.numerical_structure_tokens.copy()
+                if self.numerical_structure_tokens is not None
                 else None,
             ),
             representative_accession=kwargs.pop(
@@ -686,5 +767,7 @@ class ProteinDocument:
             ]
         if self.structure_tokens is not None:
             self.structure_tokens[index] = self.structure_tokens[index][start:end]
+        if self.numerical_structure_tokens is not None:
+            self.numerical_structure_tokens[index] = self.numerical_structure_tokens[index][start:end]
         if self.modality_masks is not None:
             self.modality_masks[index] = self.modality_masks[index][start:end]

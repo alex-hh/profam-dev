@@ -1,6 +1,6 @@
 import os
 
-from datasets.features import Array3D, Sequence, Value
+from datasets.features import Array3D, Sequence, Value, Array2D
 from datasets.features.features import _ArrayXD
 
 BASEDIR = os.path.abspath(os.path.dirname(os.path.dirname(__file__)))
@@ -95,10 +95,11 @@ TOKENIZED_FEATURE_TYPES = {
     "ds_name": Value(dtype="string"),
     "identifier": Value(dtype="string"),
     "batch_size": Value(dtype="int32"),
-    "N_bio2t": Sequence(feature=Value(dtype="int32"), length=-1),
-    "CA_bio2t": Sequence(feature=Value(dtype="int32"), length=-1),
-    "C_bio2t": Sequence(feature=Value(dtype="int32"), length=-1),
-    "O_bio2t": Sequence(feature=Value(dtype="int32"), length=-1),
+    # "N_bio2t": Sequence(feature=Value(dtype="int32"), length=-1),
+    # "CA_bio2t": Sequence(feature=Value(dtype="int32"), length=-1),
+    # "C_bio2t": Sequence(feature=Value(dtype="int32"), length=-1),
+    # "O_bio2t": Sequence(feature=Value(dtype="int32"), length=-1),
+    "numerical_structure_tokens": Array2D(dtype="int32", shape=(None, 4)),
 }
 
 ARRAY_TYPES = (Sequence, _ArrayXD)
