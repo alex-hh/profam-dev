@@ -7,7 +7,7 @@
 #$ -l gpu_type=(a40|a100|a100_80)
 #$ -l h_rt=119:55:30
 #$ -S /bin/bash
-#$ -N coords
+#$ -N np_coords
 #$ -o /SAN/orengolab/cath_plm/ProFam/qsub_logs/
 #$ -wd /SAN/orengolab/cath_plm/ProFam/profam
 #$ -P cath
