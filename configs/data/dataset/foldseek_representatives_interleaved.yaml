@@ -6,7 +6,6 @@ preprocessor:
   structure_first_prob: 1.0
   cfg:
     _target_: src.data.processors.PreprocessingConfig
-    document_token: "[RAW]"
     drop_first_protein: false
     keep_first_protein: false
     allow_unk: false
