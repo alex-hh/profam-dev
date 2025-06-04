@@ -5,7 +5,7 @@ defaults:
 
 cfg:
   _target_: src.data.builders.HFProteinDatasetConfig
-  data_path_pattern: foldseek_af50_representatives/*.parquet
+  data_path_pattern: foldseek/foldseek_reps_single/train_test_split_v2/train/*.parquet
   holdout_data_files: null
   holdout_identifiers: null
   identifier_col: "fam_id"

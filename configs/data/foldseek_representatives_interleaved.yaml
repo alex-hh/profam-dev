@@ -19,7 +19,7 @@ dataset_builders:
   foldseek_val:
     # i guess really we should just make this 0-8
     cfg:
-      data_path_pattern: foldseek_representatives/0.parquet
+      data_path_pattern: foldseek/foldseek_reps_single/train_test_split_v2/val/*.parquet
       minimum_mean_plddt: 0.6
       file_repeats: 8  # for ddp
     preprocessor:
