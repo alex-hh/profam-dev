@@ -14,7 +14,7 @@ defaults:
 tags: ["foldseek_if"]
 data:
   pack_to_max_tokens: null
-  batch_size: 128
+  batch_size: 64
 
 seed: 12345
 
