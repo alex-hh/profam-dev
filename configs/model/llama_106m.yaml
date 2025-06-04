@@ -1,8 +1,8 @@
 _target_: src.models.llama.LlamaLitModule
 scheduler_name: "cosine_with_min_lr"
-num_warmup_steps: 2000
+num_warmup_steps: 1000
 num_training_steps: 100000
-lr: 3e-4
+lr: 1e-3
 embed_coords: false
 embed_sequence_index: false
 embed_residue_index: false
