@@ -23,5 +23,5 @@ cd $ROOT_DIR
 export WANDB__SERVICE_WAIT=300
 export PYTHONPATH=$PYTHONPATH:$ROOT_DIR
 python ${ROOT_DIR}/src/train.py \
-experiment=foldseek_inverse_folding
+experiment=inverse_folding/foldseek_inverse_folding
 date

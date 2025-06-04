@@ -9,11 +9,9 @@ data_weights:
 dataset_builders:
   foldseek:
     cfg:
-      holdout_data_files: foldseek_representatives/0.parquet
       minimum_mean_plddt: 0.6
     preprocessor:
       cfg:
-        max_tokens_per_example: 1536
         padding: "max_length"
     name: foldseek
   foldseek_val:
@@ -21,16 +19,26 @@ dataset_builders:
     cfg:
       data_path_pattern: foldseek/foldseek_reps_single/train_test_split_v2/val/*.parquet
       minimum_mean_plddt: 0.6
-      file_repeats: 8  # for ddp
     preprocessor:
       cfg:
-        max_tokens_per_example: 1536
         padding: "max_length"
     name: foldseek_val
-batch_size: 18
+batch_size: 128
 data_dir: ${paths.data_dir}
 val_dataset_batch_sizes:
   foldseek_val: ${data.batch_size}
 num_workers: null # None means use all available CPU cores
-feature_names: ${constants.structure_features}
+feature_names:
+  - ds_name
+  - identifier
+  - input_ids
+  - attention_mask
+  - original_size
+  - residue_index
+  - coords
+  - coords_mask
+  - interleaved_coords_mask
+  - aa_mask
+  - plddts
+  - structure_mask
 total_num_train_samples: 1900000
