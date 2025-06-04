@@ -15,7 +15,7 @@ dataset_builders:
         padding: "max_length"
     name: foldseek
   foldseek_val:
-    # i guess really we should just make this 0-8
+    _target_: src.data.builders.hf_datasets.StructureDocumentMapDataset
     cfg:
       data_path_pattern: foldseek/foldseek_reps_single/train_test_split_v2/val/*.parquet
       minimum_mean_plddt: 0.6

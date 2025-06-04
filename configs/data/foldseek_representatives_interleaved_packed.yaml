@@ -21,7 +21,7 @@ dataset_builders:
     cfg:
       data_path_pattern: foldseek/foldseek_reps_single/train_test_split_v2/val/*.parquet
       minimum_mean_plddt: 0.6
-      map_batch_size: 2500
+      map_batch_size: 1000
       allow_split_packed_documents: true
     preprocessor:
       cfg:
