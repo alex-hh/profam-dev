@@ -9,7 +9,7 @@ defaults:
   # - /extra_callbacks@extra_callbacks.esmfold_if_high_plddt: esmfold_if
   - override /callbacks: default_with_shuffle
   - override /data: foldseek_s50_bio2token_interleaved
-  - override /model: llama_small
+  - override /model: llama_106m
 
 tags: ["foldseek_if"]
 
@@ -22,18 +22,18 @@ trainer:
   val_check_interval: 1.0  # number of BATCHES: not steps
   check_val_every_n_epoch: 1
   num_sanity_val_steps: 2
-  tokens_per_document: 8192 #${data.pack_to_max_tokens}
+  tokens_per_document: ${data.pack_to_max_tokens}
 
 model:
-  scheduler_name: "inverse_sqrt"  # inverse_sqrt, cosine, ...
-  num_warmup_steps: 1000
   scoring_max_tokens: 10240
   embed_coords: false
-  pass_res_pos_in_doc_as_position_ids: false
-  embed_residue_index: False
-  embed_sequence_index: False
+  pass_res_pos_in_doc_as_position_ids: true
+  embed_residue_index: false
+  embed_sequence_index: false
   max_struct_token_idx: 4095
   lr: 1e-3
+  config:
+    attn_implementation: "flash_attention_2"
 
 logger:
   wandb:
@@ -41,4 +41,4 @@ logger:
     group: "inverse_folding"
 
 float32_matmul_precision: high
-experiment_group: inverse_folding
+experiment_group: inverse_folding_bio2token
