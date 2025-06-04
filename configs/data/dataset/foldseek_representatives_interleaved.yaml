@@ -1,6 +1,5 @@
 _target_: src.data.builders.StructureDocumentIterableDataset
 name: foldseek_representatives_interleaved
-
 preprocessor:
   _target_: src.data.processors.ProteinDocumentPreprocessor
   interleave_structure_sequence: true
@@ -14,15 +13,16 @@ preprocessor:
     max_tokens_per_example: 1024
     shuffle_proteins_in_document: true
     padding: "do_not_pad"
+    document_token: "[AFDB]"
 
   transform_fns:
     - _target_: src.data.processors.transforms.apply_plddt_mask
-    _partial_: true
-    threshold: 80.0  # TODO: make this easier to configure
-    # n.b. if we train on unnoised and evaluate on noised, it's a total disaster
+      _partial_: true
+      threshold: 80.0  # TODO: make this easier to configure
+      # n.b. if we train on unnoised and evaluate on noised, it's a total disaster
     - _target_: src.data.processors.transforms.truncate_chains
-    _partial_: true
-    max_chain_length: 500
+      _partial_: true
+      max_chain_length: 500
     - _target_: src.data.processors.transforms.noise_backbones
       _partial_: true
       std: 0.1
@@ -50,8 +50,4 @@ cfg:
   structure_tokens_col: null
   infer_representative_from_identifier: true
 
-preprocessor:
-  interleave_structure_sequence: true
-  cfg:
-    max_tokens_per_example: 1024
-    document_token: "[AFDB]"
+
