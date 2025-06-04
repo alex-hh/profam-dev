@@ -9,7 +9,7 @@ data_weights:
 dataset_builders:
   foldseek:
     cfg:
-      holdout_data_files: foldseek_representatives/0.parquet
+      holdout_data_files: foldseek/foldseek_reps_single/0.parquet
       minimum_mean_plddt: 0.6
       map_batch_size: 2500  # single parquet file is ~2MB (250 documents)
       allow_split_packed_documents: true
@@ -20,7 +20,7 @@ dataset_builders:
   foldseek_val:
     _target_: src.data.builders.hf_datasets.StructureDocumentMapDataset
     cfg:
-      data_path_pattern: foldseek_representatives/0.parquet
+      data_path_pattern: foldseek/foldseek_reps_single/0.parquet
       minimum_mean_plddt: 0.6
       map_batch_size: 2500
       allow_split_packed_documents: true
@@ -33,6 +33,18 @@ data_dir: ${paths.data_dir}
 val_dataset_batch_sizes:
   foldseek_val: ${data.batch_size}
 num_workers: null # None means use all available CPU cores
-feature_names: ${constants.structure_features}
+feature_names:
+  - ds_name
+  - identifier
+  - input_ids
+  - attention_mask
+  - original_size
+  - residue_index
+  - coords
+  - coords_mask
+  - interleaved_coords_mask
+  - aa_mask
+  - plddts
+  - structure_mask
 total_num_train_samples: 1900000
 pack_to_max_tokens: 65536
