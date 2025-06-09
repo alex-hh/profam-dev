@@ -75,7 +75,7 @@ dataset_builders:
 batch_size: 1
 data_dir: ${paths.data_dir}
 val_dataset_batch_sizes:
-  foldseek_s50_bio2token_interleaved_val: 1
+  foldseek_reps_bio2token_interleaved_val: 1
 num_workers: null # None means use all available CPU cores
 feature_names: ${constants.structure_features}
 total_num_train_samples: 1900000

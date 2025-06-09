@@ -459,7 +459,7 @@ def apply_plddt_mask(
     assert (
         proteins.interleaved_coords_masks is None
     ), "plddt masking should be applied before interleaving"
-    for ix, (sequence, coords, coords_mask, plddts) in enumerate(
+    for ix, (sequence, coords, coords_mask, plddts) in enumerate(  #FIXME: add numerical
         zip(
             proteins.sequences,
             proteins.backbone_coords,
@@ -555,7 +555,7 @@ def interleave_structure_sequence(
         using_numerical_tokens = (
             proteins.numerical_structure_tokens is not None
             and proteins.numerical_structure_tokens[ix] is not None
-            and proteins.numerical_structure_tokens[ix].sum() > 0
+            # and proteins.numerical_structure_tokens[ix].sum() > 0 
         )
         using_string_tokens = (
             proteins.structure_tokens is not None
