@@ -40,6 +40,7 @@ def get_accession2json(json_dir):
 def main(args):
     token_jsons = sorted(glob.glob(f"{args.token_json_dir}/*.json"))
     parquets = sorted(glob.glob(args.parquet_pattern))
+    print(f"Found {len(token_jsons)} token JSON files and {len(parquets)} parquet files")
     acc2json = get_accession2json(args.token_json_dir)
 
     assert len(token_jsons) > 0, "No token JSON files found"
