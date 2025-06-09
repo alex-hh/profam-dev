@@ -7,7 +7,7 @@ for pq_path in pq_paths:
     df = pd.read_parquet(pq_path)
     drop_indices = []
     for i, row in df.iterrows():
-        if row.N_bio2token[0].sum() == 0:
+        if row.N_bio2t[0].sum() == 0:
             drop_indices.append(i)
     if len(drop_indices) > 0:
         df = df.drop(drop_indices)
