@@ -1,0 +1,82 @@
+_target_: src.data.datamodule.ProteinDataMixture
+# https://github.com/facebookresearch/hydra/issues/1939#issuecomment-1035395006
+defaults:
+  - _self_
+data_weights:
+  foldseek_reps_bio2token_interleaved: 1.0
+dataset_builders:
+
+  foldseek_reps_bio2token_interleaved:
+    _target_: src.data.builders.StructureDocumentIterableDataset
+    name: foldseek_reps_bio2token_interleaved
+
+    cfg:
+      _target_: src.data.builders.HFProteinDatasetConfig
+      data_path_pattern: foldseek/foldseek_reps_single/train_test_split_v2_bio2tok/train/*.parquet
+      holdout_data_files: null
+      holdout_identifiers: null
+      identifier_col: fam_id
+      file_type: parquet
+      minimum_sequences: null
+      structure_tokens_col: null
+      infer_representative_from_identifier: true
+
+    preprocessor:
+      _target_: src.data.processors.ProteinDocumentPreprocessor
+      interleave_structure_sequence: true
+      structure_first_prob: 1.0
+      transform_fns:
+        - _target_: src.data.processors.transforms.apply_plddt_mask
+          _partial_: true
+          threshold: 80.0  # TODO: make this easier to configure
+          # n.b. if we train on unnoised and evaluate on noised, it's a total disaster
+        - _target_: src.data.processors.transforms.truncate_chains
+          _partial_: true
+          max_chain_length: 500
+      cfg:
+        _target_: src.data.processors.PreprocessingConfig
+        max_tokens_per_example: 1024
+        document_token: "[AFDB]"
+        padding: "do_not_pad"
+
+  foldseek_reps_bio2token_interleaved_val:
+    _target_: src.data.builders.StructureDocumentMapDataset
+    name: foldseek_reps_bio2token_interleaved_val
+
+    cfg:
+      _target_: src.data.builders.HFProteinDatasetConfig
+      data_path_pattern: foldseek/foldseek_reps_single/train_test_split_v2_bio2tok/val/*.parquet
+      holdout_data_files: null
+      holdout_identifiers: null
+      identifier_col: fam_id
+      file_type: parquet
+      minimum_sequences: null
+      structure_tokens_col: null
+      infer_representative_from_identifier: true
+
+    preprocessor:
+      _target_: src.data.processors.ProteinDocumentPreprocessor
+      interleave_structure_sequence: true
+      structure_first_prob: 1.0
+      transform_fns:
+        - _target_: src.data.processors.transforms.apply_plddt_mask
+          _partial_: true
+          threshold: 80.0  # TODO: make this easier to configure
+          # n.b. if we train on unnoised and evaluate on noised, it's a total disaster
+        - _target_: src.data.processors.transforms.truncate_chains
+          _partial_: true
+          max_chain_length: 500
+      cfg:
+        _target_: src.data.processors.PreprocessingConfig
+        max_tokens_per_example: 1024
+        document_token: "[AFDB]"
+        padding: "do_not_pad"
+
+batch_size: 1
+data_dir: ${paths.data_dir}
+val_dataset_batch_sizes:
+  foldseek_reps_bio2token_interleaved_val: 1
+num_workers: null # None means use all available CPU cores
+feature_names: ${constants.structure_features}
+total_num_train_samples: 1900000
+pack_to_max_tokens: 65536
