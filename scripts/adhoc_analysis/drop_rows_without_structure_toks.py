@@ -11,8 +11,8 @@ for pq_path in pq_paths:
             drop_indices.append(i)
     if len(drop_indices) > 0:
         df = df.drop(drop_indices)
-    print(f"Dropped {len(drop_indices)} rows from {pq_path}")
-    if len(drop_indices) == len(df):
+    print(f"Dropped {len(drop_indices)} rows from {pq_path} which had {len(df)} rows")
+    if len(df) == 0:
         print(f"Removing {pq_path} because it has no structure tokens")
         os.remove(pq_path)
     else:
