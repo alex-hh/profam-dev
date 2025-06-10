@@ -7,7 +7,7 @@
 #$ -l gpu_type=(a40|a100|a100_80)
 #$ -l h_rt=3:55:30
 #$ -S /bin/bash
-#$ -N FS50_UR90
+#$ -N bio2tIF
 #$ -o /SAN/orengolab/cath_plm/ProFam/qsub_logs/
 #$ -wd /SAN/orengolab/cath_plm/ProFam/profam
 #$ -P cath
