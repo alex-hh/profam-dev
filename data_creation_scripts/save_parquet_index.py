@@ -10,11 +10,12 @@ import pandas as pd
 import tqdm
 
 
-def main(args):
+def main(args, data_file_pattern=None):
     # TODO: add number of pdbs
     data_dir = os.environ.get("DATA_DIR", "/SAN/orengolab/cath_plm/ProFam/data")
     with open(os.path.join(data_dir, args.data_folder, "index.csv"), "w") as f:
-        data_file_pattern = os.path.join(data_dir, args.data_folder, "*.parquet")
+        if data_file_pattern is None:
+            data_file_pattern = os.path.join(data_dir, args.data_folder, "*.parquet")
         files = glob.glob(data_file_pattern)
         print(f"Found {len(files)} files matching pattern {data_file_pattern}")
         f.write("identifier,parquet_file,cluster_size,sequence_length,num_pdb_ids\n")
@@ -38,7 +39,8 @@ def main(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("data_folder")
+    parser.add_argument("--data_folder")
+    parser.add_argument("--data_file_pattern")
     parser.add_argument("--identifier_col", default="fam_id")
     args = parser.parse_args()
     main(args)
