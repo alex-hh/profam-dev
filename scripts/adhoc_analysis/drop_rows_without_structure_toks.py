@@ -1,7 +1,7 @@
 import pandas as pd
 import glob
 import os
-pq_paths = glob.glob("/SAN/orengolab/cath_plm/ProFam/data/foldseek/foldseek_reps_single/train_test_split_v2/*/bio2token_parquets/*.parquet")
+pq_paths = glob.glob("/SAN/orengolab/cath_plm/ProFam/data/foldseek/foldseek_reps_single/train_test_split_v2_bio2tok/*/*.parquet")
 print(f"Found {len(pq_paths)} parquet files")
 for pq_path in pq_paths:
     df = pd.read_parquet(pq_path)
