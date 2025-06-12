@@ -23,22 +23,28 @@ def create_struct_token_idx(json_paths, index_path):
     with open(index_path, "w") as f:
         f.write("accession,filename\n")
         for i, jpath in enumerate(json_paths):
-            if jpath.endswith(".tar.gz"):
-                # decompress the file
-                with tarfile.open(jpath, "r:gz") as tar:
-                    tar.extractall(path=os.path.dirname(jpath))
-                jpath = jpath.replace(".tar.gz", "")
-            if i % 10 == 0:
-                print(f"processed {i} jsons")
-            acc2tok = json.load(open(jpath, "r"))
-            accessions = acc2tok.keys()
-            fname = os.path.basename(jpath).split(".")[0].strip()
-            for acc in accessions:
-                f.write(f"{acc.strip()},{fname}\n")
-            if jpath.endswith(".tar.gz"):
-                # delete the decompressed file
-                os.remove(jpath)
-                
+            try:
+                if jpath.endswith(".tar.gz"):
+                    # decompress the file
+                    with tarfile.open(jpath, "r:gz") as tar:
+                        tar.extractall(path=os.path.dirname(jpath))
+                    jpath_decompressed = jpath.replace(".tar.gz", "")
+                else:
+                    jpath_decompressed = jpath
+                if i % 10 == 0:
+                    print(f"processed {i} jsons")
+                acc2tok = json.load(open(jpath_decompressed, "r"))
+                accessions = acc2tok.keys()
+                fname = os.path.basename(jpath_decompressed).split(".")[0].strip()
+                for acc in accessions:
+                    f.write(f"{acc.strip()},{fname}\n")
+                if jpath.endswith(".tar.gz"):
+                    # delete the decompressed file
+                    os.remove(jpath_decompressed)
+            except Exception as e:
+                print(f"Error processing {jpath}: {e}")
+                continue
+
 def get_accession2json(json_dir):
     index_path = f"{json_dir}/bio2token_index.csv"
     if not os.path.exists(index_path):
