@@ -17,10 +17,6 @@ decompress the json file and for each parquet associated
 with that json file add the structural tokens to the parquet
 """
 
-bio2token_dir = "../data/foldseek/foldseek_s50_struct/bio2token_tokens"
-bio2token_index_path = "../data/foldseek/foldseek_s50_struct/bio2token_tokens/bio2token_index.csv"
-fs_reps_single_index_path = "../data/foldseek/foldseek_reps_single/train_test_split_v2/index.csv"
-
 
 def create_bio2token_mappings(bio2token_index_path):
     b2a_mapping = {}
@@ -43,6 +39,7 @@ def create_bio2token_mappings(bio2token_index_path):
 
 
 def create_bio2token_to_parquet_mappings(b2a_mapping):
+    fs_reps_single_index_path = "../data/foldseek/foldseek_reps_single/train_test_split_v2/index.csv" = "../data/foldseek/foldseek_reps_single/train_test_split_v2/index.csv"
     fs_reps_df = pd.read_csv(fs_reps_single_index_path)
     fs_accession_to_parquet = dict(zip(fs_reps_df["identifier"], fs_reps_df["parquet_file"]))
     bio2parquet_mapping = {}
@@ -62,6 +59,8 @@ def get_all_token_files(bio2token_dir):
     return json_nested_paths + compressed_json_nested_paths
 
 def main(args):
+    bio2token_dir = "../data/foldseek/foldseek_s50_struct/bio2token_tokens"
+    bio2token_index_path = "../data/foldseek/foldseek_s50_struct/bio2token_tokens/bio2token_index.csv"
     a2b_mapping, b2a_mapping = create_bio2token_mappings(bio2token_index_path)
     bio2parquet_mapping = create_bio2token_to_parquet_mappings(b2a_mapping)
     all_token_files = get_all_token_files(bio2token_dir)
