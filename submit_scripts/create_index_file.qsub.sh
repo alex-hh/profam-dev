@@ -19,6 +19,6 @@ export ROOT_DIR='/SAN/orengolab/cath_plm/ProFam/profam'
 export PYTHONPATH=$ROOT_DIR:$PYTHONPATH
 python scripts/adhoc_analysis/create_index_file.py \
 --parquet_pattern "../data/foldseek/foldseek_reps_single/train_test_split_v2/*/*.parquet" \
---index_file "../data/foldseek/foldseek_reps_single/index.csv"
+--index_file "../data/foldseek/foldseek_reps_single/train_test_split_v2/index.csv"
 
 date
