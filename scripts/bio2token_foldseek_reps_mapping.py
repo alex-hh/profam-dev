@@ -19,8 +19,7 @@ with that json file add the structural tokens to the parquet
 
 bio2token_dir = "../data/foldseek/foldseek_s50_struct/bio2token_tokens"
 bio2token_index_path = "../data/foldseek/foldseek_s50_struct/bio2token_tokens/bio2token_index.csv"
-fs_reps_single_index_path = "../data/foldseek/foldseek_reps_single/index.csv"
-fs_s50_fam_identifier_index_path = "../data/foldseek/foldseek_s50_struct/index.csv"
+fs_reps_single_index_path = "../data/foldseek/foldseek_reps_single/train_test_split_v2/index.csv"
 
 
 def create_bio2token_mappings(bio2token_index_path):
@@ -84,9 +83,18 @@ def main(args):
         parquet_files = list(set(bio2parquet_mapping[token_file]))
         parquet_files_to_process = []
         for pq_path in parquet_files:
+            # Determine the split (train/val/test) from the parquet filename
+            split = pq_path.split('_')[0]  # This will get 'train', 'val', or 'test'
+            base_dir = os.path.dirname(pq_path)
+            bio2token_dir = os.path.join(base_dir, 'bio2token_parquets')
+            os.makedirs(bio2token_dir, exist_ok=True)
+            
+            # Create the new path in the bio2token_parquets directory
+            new_pq_path = os.path.join(bio2token_dir, os.path.basename(pq_path))
+            
             if os.path.exists(pq_path):
-                os.rename(pq_path, pq_path + ".lock")
-                parquet_files_to_process.append(pq_path + ".lock")
+                os.rename(pq_path, new_pq_path + ".lock")
+                parquet_files_to_process.append(new_pq_path + ".lock")
             else:
                 print(f"Parquet file {pq_path} does not exist")
                 continue
