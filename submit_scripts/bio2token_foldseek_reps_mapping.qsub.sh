@@ -4,7 +4,7 @@
 #$ -l h_vmem=7.9G
 #$ -l h_rt=23:55:30
 #$ -S /bin/bash
-#$ -N bio2pq
+#$ -N reps_bio2
 #$ -o /SAN/orengolab/cath_plm/ProFam/qsub_logs/
 #$ -wd /SAN/orengolab/cath_plm/ProFam/profam
 #$ -t 1-200
