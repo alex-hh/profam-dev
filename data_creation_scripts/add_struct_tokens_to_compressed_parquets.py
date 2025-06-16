@@ -17,6 +17,7 @@ from collections import defaultdict
 def get_all_token_files(bio2token_dir):
     json_nested_paths = glob.glob(os.path.join(bio2token_dir, "**", "*.json"), recursive=True)
     compressed_json_nested_paths = glob.glob(os.path.join(bio2token_dir, "**", "*.tar.gz"), recursive=True)
+    print(f"Found {len(json_nested_paths)} json files and {len(compressed_json_nested_paths)} compressed json files")
     return json_nested_paths + compressed_json_nested_paths
 
 def create_struct_token_idx(json_paths, index_path):
