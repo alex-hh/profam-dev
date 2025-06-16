@@ -22,8 +22,8 @@ cd $ROOT_DIR
 # Add ROOT_DIR to PYTHONPATH
 export PYTHONPATH=$ROOT_DIR:$PYTHONPATH
 python data_creation_scripts/shuffling/split_shuffle.py \
---input_dir /SAN/orengolab/cath_plm/ProFam/data/foldseek/foldseek_reps_single/train_test_split_v2/train  \
---output_dir /SAN/orengolab/cath_plm/ProFam/data/foldseek/foldseek_reps_single/train_test_split_v2/train_shuffled \
+/SAN/orengolab/cath_plm/ProFam/data/foldseek/foldseek_reps_single/train_test_split_v2/train  \
+/SAN/orengolab/cath_plm/ProFam/data/foldseek/foldseek_reps_single/train_test_split_v2/train_shuffled \
 --task_index $((SGE_TASK_ID-1)) \
 --num_tasks $SGE_TASK_LAST \
 --chunks_per_file 20
