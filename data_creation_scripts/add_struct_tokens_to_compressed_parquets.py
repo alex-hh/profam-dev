@@ -29,7 +29,7 @@ def create_struct_token_idx(json_paths, index_path):
                     # decompress the file
                     with tarfile.open(jpath, "r:gz") as tar:
                         tar.extractall(path=os.path.dirname(jpath))
-                    jpath_decompressed = jpath.replace(".tar.gz", "")
+                    jpath_decompressed = jpath.replace(".tar.gz", ".json")
                 else:
                     jpath_decompressed = jpath
                 if i % 10 == 0:
