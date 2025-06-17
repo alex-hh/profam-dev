@@ -289,7 +289,7 @@ def main(args):
         
         # Save updated parquet file
         if not args.overwrite:
-            output_dir = os.path.join(os.path.dirname(p), "bio2token_parquets")
+            output_dir = os.path.join(os.path.dirname(p), "bio2token_parquets_debug")
             os.makedirs(output_dir, exist_ok=True)
             output_path = os.path.join(output_dir, os.path.basename(p))
         else:
