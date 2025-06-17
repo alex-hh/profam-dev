@@ -58,14 +58,36 @@ def get_accession2json(json_dir):
     ))
     return accession2json
 
+def find_json_path(json_base_name: str, token_json_dir: str):
+    """Locate a .json or .tar.gz file that matches *json_base_name* under *token_json_dir* (searches
+    recursively). Returns a tuple (path, is_compressed). If nothing is found returns (None, None).
+    The function raises ValueError when multiple candidate files are found to avoid ambiguity.
+    """
+    # First, try to find an uncompressed json file
+    json_matches = glob.glob(os.path.join(token_json_dir, "**", f"{json_base_name}.json"), recursive=True)
+    if len(json_matches) == 1:
+        return json_matches[0], False
+    if len(json_matches) > 1:
+        raise ValueError(f"Multiple .json files found for {json_base_name}: {json_matches[:5]}")
+
+    # Otherwise look for a compressed archive
+    tgz_matches = glob.glob(os.path.join(token_json_dir, "**", f"{json_base_name}.tar.gz"), recursive=True)
+    if len(tgz_matches) == 1:
+        return tgz_matches[0], True
+    if len(tgz_matches) > 1:
+        raise ValueError(f"Multiple .tar.gz files found for {json_base_name}: {tgz_matches[:5]}")
+
+    return None, None
 
 def main(args):
-    token_jsons = sorted(glob.glob(f"{args.token_json_dir}/*.json"))
+    token_files = get_all_token_files(args.token_json_dir)
     parquets = sorted(glob.glob(args.parquet_pattern))
-    print(f"Found {len(token_jsons)} token JSON files and {len(parquets)} parquet files")
+    print(f"Found {len(token_files)} token (json or archives) files and {len(parquets)} parquet files")
     acc2json = get_accession2json(args.token_json_dir)
+    decompression_dir = os.path.join(args.token_json_dir, "..", f"decompressed_task_{args.task_index}")
+    os.makedirs(decompression_dir, exist_ok=True)
 
-    assert len(token_jsons) > 0, "No token JSON files found"
+    assert len(token_files) > 0, "No token files found (.json or .tar.gz)"
     assert len(parquets) > 0, "No parquet files found"
     
     if args.task_index != -1:
@@ -117,17 +139,47 @@ def main(args):
         
         # Process one JSON file at a time
         for json_file, row_acc_pairs in json_to_row_accession_pairs.items():
-            json_path = os.path.join(args.token_json_dir, f"{json_file}.json")
-            
-            if not os.path.exists(json_path):
-                print(f"Warning: JSON file {json_path} not found")
+
+            json_src_path, is_compressed = find_json_path(json_file, args.token_json_dir)
+            if json_src_path is None:
+                print(f"Warning: JSON file {json_file} not found")
                 continue
-                
+
+            # Extract if compressed
+            if is_compressed:
+                try:
+                    with tarfile.open(json_src_path, "r:gz") as tar:
+                        tar.extractall(decompression_dir)
+                except (tarfile.TarError, FileNotFoundError) as e:
+                    print(f"Error extracting {json_src_path}: {e}")
+                    continue
+                json_path = os.path.join(decompression_dir, f"{json_file}.json")
+                # In some archives the json might be nested inside the tar structure. If the
+                # expected path is missing, search for it recursively inside the decompression
+                # directory.
+                if not os.path.exists(json_path):
+                    alt_matches = glob.glob(os.path.join(decompression_dir, "**", f"{json_file}.json"), recursive=True)
+                    if len(alt_matches) == 1:
+                        json_path = alt_matches[0]
+                    elif len(alt_matches) > 1:
+                        raise ValueError(f"Multiple extracted json files found for {json_file}: {alt_matches[:5]}")
+            else:
+                json_path = json_src_path
+
+            if not os.path.exists(json_path):
+                print(f"Warning: JSON file {json_path} missing after extraction/lookup")
+                continue
+
             print(f"  Loading JSON: {json_file} (for {len(row_acc_pairs)} sequences)")
-            
-            # Load this JSON file once
-            with open(json_path, 'r') as f:
+            with open(json_path, "r") as f:
                 json_data = json.load(f)
+
+            # Remove decompressed json to free space (keep original archive)
+            if is_compressed and json_path.startswith(decompression_dir):
+                try:
+                    os.remove(json_path)
+                except FileNotFoundError:
+                    pass
             
             # Process all sequences that need data from this JSON
             for row_idx, seq_idx, acc, seq_len in row_acc_pairs:
