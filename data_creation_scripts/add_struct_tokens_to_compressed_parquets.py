@@ -265,7 +265,7 @@ def main(args):
                             df.at[row_idx, 'CA_bio2t'] = current_ca_tokens
                             df.at[row_idx, 'C_bio2t'] = current_c_tokens
                             df.at[row_idx, 'O_bio2t'] = current_o_tokens
-        
+            del json_data
         # Fill any remaining unprocessed rows with zeros
         for row_idx in range(len(df)):
             if row_idx not in processed_rows:
