@@ -524,7 +524,7 @@ def filter_by_length(
             )
 
         return proteins.filter(length_filter)
-
+    
 
 def interleave_structure_sequence(
     proteins: ProteinDocument,
@@ -945,3 +945,239 @@ def truncate_chains(
     # Build a slice for each chain, keeping at most max_chain_length residues
     slices = [slice(0, max_chain_length) for _ in proteins.sequences]
     return proteins.slice_arrays(slices)
+
+
+def separate_structure_from_sequence(
+    proteins: ProteinDocument,
+    tokenizer: ProFamTokenizer,
+    max_structures: int = 8,
+    max_tokens: Optional[int] = None,
+    rng: Optional[np.random.Generator] = None,
+    **kwargs,
+) -> ProteinDocument:
+    """Create a new ProteinDocument where a subset of proteins provide structure-only tokens
+    that are placed *before* all sequence tokens.
+
+    The algorithm is:
+      1. Randomly sample *n* proteins that contain structural information where
+         1 <= n <= min(max_structures, len(proteins)).
+      2. For each selected protein we create a new entry that contains only the
+         structural representation (string tokens if available, otherwise mask
+         tokens), the backbone coordinates and masks, pLDDTs and residue
+         positions.  No loss should be computed on these tokens so the
+         modality-mask for these entries is set to 0 for both the AA and
+         structure channels.
+      3. After the structural entries we append **all** amino-acid sequences of
+         the family (including those that were selected for structure).  These
+         entries contain *no* coordinate information.  Loss is only computed on
+         these tokens (AA channel == 1, structure channel == 0).
+      4. Optionally enforce a *max_tokens* limit by truncating from the back.
+
+    Numerical structural tokens (L × n_atoms integer arrays) are propagated for
+    the structure-only entries and padded with the tokenizer.pad_token_id for
+    the sequence-only entries so that the downstream batching logic sees a
+    consistent list.
+    """
+    rng = np.random if rng is None else rng
+
+    n_candidates = len(proteins.sequences)
+    if n_candidates == 0:
+        return proteins  # nothing to do
+
+    # Determine indices that *can* provide structure – those with coords OR
+    # numerical / string structure tokens.
+    structure_capable = [
+        i
+        for i in range(n_candidates)
+        if (
+            proteins.backbone_coords is not None
+            and proteins.backbone_coords[i] is not None
+            and proteins.backbone_coords[i].size > 0
+        )
+        or (
+            proteins.numerical_structure_tokens is not None
+            and proteins.numerical_structure_tokens[i] is not None
+        )
+        or (
+            proteins.structure_tokens is not None
+            and proteins.structure_tokens[i] is not None
+        )
+    ]
+
+    if len(structure_capable) == 0:
+        # No structure available – just return raw proteins.
+        return proteins
+
+    max_structures = max(1, max_structures)
+    n_structures = rng.integers(1, min(max_structures, len(structure_capable)) + 1)
+    struct_indices = rng.choice(structure_capable, size=n_structures, replace=False)
+
+    combined_sequences: List[str] = []
+    combined_positions: List[List[int]] = []
+    combined_plddts: List[np.ndarray] = []
+    combined_coords: List[np.ndarray] = []
+    combined_coords_masks: List[np.ndarray] = []
+    combined_modality_masks: List[np.ndarray] = []
+    combined_numerical_structure_tokens: List[Optional[np.ndarray]] = []
+
+    # Helper to create zero/empty arrays with correct shape
+    def _zeros_like_coords(seq_len: int):
+        return np.zeros((seq_len, 4, 3), dtype=np.float32)
+
+    def _zeros_like_mask(seq_len: int):
+        return np.zeros((seq_len, 4, 3), dtype=np.float32)
+
+    total_tokens = tokenizer.num_start_tokens  # BOS + DOC tokens if present
+
+    # 1) Add *structure-only* entries first
+    for ix in struct_indices:
+        seq = proteins.sequences[ix]
+        seq_len = len(seq)
+
+        # Identify representation type (numerical or string)
+        using_numerical = (
+            proteins.numerical_structure_tokens is not None
+            and proteins.numerical_structure_tokens[ix] is not None
+        )
+        using_string = (
+            proteins.structure_tokens is not None
+            and proteins.structure_tokens[ix] is not None
+        )
+
+        if using_numerical:
+            struct_tokens_array = proteins.numerical_structure_tokens[ix]
+            assert (
+                struct_tokens_array.ndim == 2
+                and struct_tokens_array.shape[0] == seq_len
+            ), "Numerical structure tokens must be L × n_atoms"
+            struct_string_rep = "".join([tokenizer.mask_token] * seq_len)
+        elif using_string:
+            struct_tokens_array = None  # no numerical tokens
+            struct_string_rep = proteins.structure_tokens[ix]
+            assert len(struct_string_rep) == seq_len, "Structure token length mismatch"
+        else:
+            # No explicit structure tokens – fall back to mask tokens
+            struct_tokens_array = None
+            struct_string_rep = "".join([tokenizer.mask_token] * seq_len)
+
+        coords = (
+            proteins.backbone_coords[ix]
+            if proteins.backbone_coords is not None
+            else _zeros_like_coords(seq_len)
+        )
+        coords_mask = (
+            proteins.backbone_coords_masks[ix]
+            if proteins.backbone_coords_masks is not None
+            else _zeros_like_mask(seq_len)
+        )
+        plddts = (
+            proteins.plddts[ix]
+            if proteins.plddts is not None
+            else np.full((seq_len,), 100.0, dtype=np.float32)
+        )
+        positions = proteins.residue_positions[ix]
+
+        combined_sequences.append(struct_string_rep)
+        combined_positions.append(positions)
+        combined_plddts.append(plddts)
+        combined_coords.append(coords)
+        combined_coords_masks.append(coords_mask)
+        # No loss on these tokens
+        combined_modality_masks.append(
+            np.stack([np.zeros(seq_len), np.zeros(seq_len)], axis=-1).astype(bool)
+        )
+        combined_numerical_structure_tokens.append(struct_tokens_array)
+
+        total_tokens += seq_len + 1  # +1 sep that will follow in tokenizer.encode
+        if total_tokens > (max_tokens or 1e8):
+            combined_sequences.pop()
+            combined_positions.pop()
+            combined_plddts.pop()
+            combined_coords.pop()
+            combined_coords_masks.pop()
+            combined_modality_masks.pop()
+            combined_numerical_structure_tokens.pop()
+            total_tokens -= seq_len + 1
+            break
+
+    # 2) Add *sequence-only* entries (for every protein in the family)
+    for ix, seq in enumerate(proteins.sequences):
+        seq_len = len(seq)
+        positions = proteins.residue_positions[ix]
+        plddts = (
+            proteins.plddts[ix]
+            if proteins.plddts is not None
+            else np.full((seq_len,), 100.0, dtype=np.float32)
+        )
+
+        combined_sequences.append(seq)
+        combined_positions.append(positions)
+        combined_plddts.append(plddts)
+        combined_coords.append(_zeros_like_coords(seq_len))
+        combined_coords_masks.append(_zeros_like_mask(seq_len))
+        combined_modality_masks.append(
+            np.stack([np.ones(seq_len), np.zeros(seq_len)], axis=-1).astype(bool)
+        )
+
+        # For numerical structural tokens we have to pad with pad_token_id to keep list length consistent
+        if (
+            proteins.numerical_structure_tokens is not None
+            and any(t is not None for t in combined_numerical_structure_tokens)
+        ):
+            num_atoms = (
+                combined_numerical_structure_tokens[0].shape[1]
+                if combined_numerical_structure_tokens[0] is not None
+                else 4
+            )
+            pad_arr = np.full(
+                (seq_len, num_atoms),
+                tokenizer.pad_token_id if hasattr(tokenizer, "pad_token_id") else 0,
+                dtype=np.int32,
+            )
+            combined_numerical_structure_tokens.append(pad_arr)
+        else:
+            combined_numerical_structure_tokens.append(None)
+
+        total_tokens += seq_len + 1
+        if total_tokens > (max_tokens or 1e8):
+            # Remove last and break
+            combined_sequences.pop()
+            combined_positions.pop()
+            combined_plddts.pop()
+            combined_coords.pop()
+            combined_coords_masks.pop()
+            combined_modality_masks.pop()
+            combined_numerical_structure_tokens.pop()
+            break
+
+    # Decide whether we should pass numerical structure tokens or not
+    if any(tok is not None for tok in combined_numerical_structure_tokens):
+        # Ensure *every* element is an ndarray so that concatenate_pad_array works.
+        num_atoms = next(
+            tok.shape[1]
+            for tok in combined_numerical_structure_tokens
+            if tok is not None
+        )
+        for i, tok in enumerate(combined_numerical_structure_tokens):
+            if tok is None:
+                seq_len = len(combined_sequences[i])
+                combined_numerical_structure_tokens[i] = np.full(
+                    (seq_len, num_atoms),
+                    tokenizer.pad_token_id if hasattr(tokenizer, "pad_token_id") else 0,
+                    dtype=np.int32,
+                )
+        numerical_tokens_out = combined_numerical_structure_tokens
+    else:
+        numerical_tokens_out = None
+
+    return proteins.clone(
+        sequences=combined_sequences,
+        residue_positions=combined_positions,
+        plddts=combined_plddts,
+        backbone_coords=combined_coords,
+        backbone_coords_masks=combined_coords_masks,
+        modality_masks=combined_modality_masks,
+        structure_tokens=None,  # Structure information is baked into sequences
+        numerical_structure_tokens=numerical_tokens_out,
+        interleaved_coords_masks=None,
+    )
