@@ -37,7 +37,7 @@ dataset_builders:
 
     cfg:
       _target_: src.data.builders.HFProteinDatasetConfig
-      data_path_pattern: foldseek/foldseek_s50_struct/bio2token_parquets/*.parquet
+      data_path_pattern: foldseek/foldseek_s50_struct/bio2token_parquets/171.parquet
       holdout_data_files: null
       holdout_identifiers: null
       identifier_col: fam_id

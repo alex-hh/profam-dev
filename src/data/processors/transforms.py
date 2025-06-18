@@ -533,6 +533,7 @@ def interleave_structure_sequence(
     max_tokens: Optional[int] = None,
     rng: Optional[np.random.Generator] = None,
     repeat_coords: bool = False,  # in first runs we used repeat coords - this requires modified sampling code.
+    include_structure_probabily: float = 0.4,
 ):
     """Automatically reduces the number of proteinss to fit within max_tokens.
 
@@ -551,11 +552,11 @@ def interleave_structure_sequence(
     interleaved_numerical_structure_tokens = []
 
     for ix, seq in enumerate(proteins.sequences):
+        keep_structure = rnd.rand() <= include_structure_probabily
         # Determine if we are using numerical structure tokens or string-based (e.g., 3Di)
         using_numerical_tokens = (
             proteins.numerical_structure_tokens is not None
             and proteins.numerical_structure_tokens[ix] is not None
-            # and proteins.numerical_structure_tokens[ix].sum() > 0 
         )
         using_string_tokens = (
             proteins.structure_tokens is not None
@@ -571,7 +572,10 @@ def interleave_structure_sequence(
                 current_numerical_struct_tokens.ndim == 2
                 and current_numerical_struct_tokens.shape[0] == len(seq)
             )
+            if not keep_structure:
+                current_numerical_struct_tokens = np.zeros_like(current_numerical_struct_tokens)
         elif using_string_tokens:
+            raise NotImplementedError("String tokens not implemented")
             # String tokens (e.g., 3Di)
             seq_3d_str_representation = proteins.structure_tokens[ix]
             current_numerical_struct_tokens = (
@@ -582,7 +586,7 @@ def interleave_structure_sequence(
             seq_3d_str_representation = "".join([tokenizer.mask_token] * len(seq))
             current_numerical_struct_tokens = None
 
-        if proteins.backbone_coords is not None:
+        if proteins.backbone_coords is not None and keep_structure:
             xyz = proteins.backbone_coords[ix]
             coords_mask = proteins.backbone_coords_masks[ix]
         else:
