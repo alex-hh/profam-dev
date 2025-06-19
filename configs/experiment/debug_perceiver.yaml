@@ -1,9 +1,9 @@
 # @package _global_
 defaults:
-  - /data/dataset@data.dataset_builders.openfold_clustered_raw: openfold_clustered_raw
-  - /data/dataset@data.dataset_builders.openfold_clustered_raw_val: openfold_clustered_raw
+  - /data/dataset@data.dataset_builders.foldseek_s100_train: funfam_s100_raw
+  - /data/dataset@data.dataset_builders.foldseek_s100_val: funfam_s100_raw
   - override /data: null
-  - override /model: llama_106m.yaml
+  - override /model: context_encoder_llama_nano
   - override /callbacks: default_with_shuffle
   - override /trainer: gpu
   - override /logger: wandb
@@ -45,25 +45,27 @@ model:
 data:
   dataset_builders:
 
-    openfold_clustered_raw_val:
+    foldseek_s100_train:
+      _target_: src.data.builders.SequenceDocumentIterableDataset
+      name: foldseek_s100_train
+      cfg:
+        data_path_pattern: foldseek/foldseek_s100_raw/train_test_split_v2/train/*.parquet
+    foldseek_s100_val:
       _target_: src.data.builders.SequenceDocumentMapDataset
-      name: openfold_clustered_raw_val
+      name: foldseek_s100_val
       cfg:
-        data_path_pattern: openfold/uniclust30_clustered_shuffled_final/recombinant_0_chunk0.parquet
-    openfold_clustered_raw:
-      cfg:
-        holdout_data_files: openfold/uniclust30_clustered_shuffled_final/recombinant_0_chunk0.parquet
+        data_path_pattern: foldseek/foldseek_s100_raw/train_test_split_v2/val/*.parquet
 
 
   _target_: src.data.datamodule.ProteinDataMixture
   total_num_train_samples: 2_000_000
   data_weights:
-    openfold_clustered_raw: 1
+    foldseek_s100_train: 1
   batch_size: 1
   data_dir: ${paths.data_dir}
   num_workers: 24
   ignore_gaps: true
   feature_names: ${constants.sequence_features}
   val_dataset_batch_sizes:
-    openfold_clustered_raw_val: 1
+    foldseek_s100_val: 1
   pack_to_max_tokens: 60_000
