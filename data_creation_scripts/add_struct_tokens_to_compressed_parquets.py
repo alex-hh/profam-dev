@@ -84,8 +84,12 @@ def main(args):
     parquets = sorted(glob.glob(args.parquet_pattern))
     print(f"Found {len(token_files)} token (json or archives) files and {len(parquets)} parquet files")
     acc2json = get_accession2json(args.token_json_dir)
-    decompression_dir = os.path.join(args.token_json_dir, "..", f"decompressed_task_{args.task_index}")
-    os.makedirs(decompression_dir, exist_ok=True)
+    if args.scratch_dir is not None:
+        decompression_dir = os.path.join(args.scratch_dir, "decompressed_task_{args.task_index}")
+        os.makedirs(decompression_dir, exist_ok=True)
+    else:
+        decompression_dir = os.path.join(args.token_json_dir, "..", f"decompressed_task_{args.task_index}")
+        os.makedirs(decompression_dir, exist_ok=True)
 
     assert len(token_files) > 0, "No token files found (.json or .tar.gz)"
     assert len(parquets) > 0, "No parquet files found"
@@ -325,6 +329,12 @@ if __name__=="__main__":
         "--overwrite",
         action="store_true",
         help="Overwrite original parquet files instead of creating new ones with '_with_struct_tokens' suffix"
+    )
+
+    parser.add_argument(
+        "--scratch_dir",
+        default=None,
+        help="Directory to save the debug parquets"
     )
     
     args = parser.parse_args()
