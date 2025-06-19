@@ -180,12 +180,15 @@ class ProteinDataMixture(LightningDataModule):
                 print(f"Using sampled mapped train dataset, shuffle = {self.shuffle}")
                 print(f"num_samples = {self.total_num_train_samples}")
                 print(f"train_dataset_names = {train_dataset_names}")
-                self.train_dataset = OnlineSampleMappingDataset(
-                    dataset=train_datasets[0],
-                    num_samples=self.total_num_train_samples,
-                    seed=42,
-                    shuffle=self.shuffle,
-                )
+                if isinstance(train_datasets[0], IterableDataset):
+                    self.train_dataset = train_datasets[0]
+                else:
+                    self.train_dataset = OnlineSampleMappingDataset(
+                        dataset=train_datasets[0],
+                        num_samples=self.total_num_train_samples,
+                        seed=42,
+                        shuffle=self.shuffle,
+                    )
             if len(train_datasets) > 0:
                 # we wrap with OffsetOnlineDataset to support resuming from correct sample
                 if isinstance(self.train_dataset, OnlineSampleMappingDataset):
@@ -331,15 +334,17 @@ class ProteinDataMixture(LightningDataModule):
         dataset = self.train_dataset
         world_size = self.trainer.world_size
         rank = self.trainer.global_rank
-
-        batch_sampler = MaxTokensDynamicBatchSampler(
-            dataset=dataset,
-            size_fn=lambda x: len(x["input_ids"]) if "input_ids" in x else 0,
-            world_size=world_size,
-            rank=rank,
-            max_tokens=self.pack_to_max_tokens if self.pack_to_max_tokens else None,
-            batch_size=self.batch_size if not self.pack_to_max_tokens else None,
-        )
+        if isinstance(dataset, IterableDataset):
+            batch_sampler = None
+        else:
+            batch_sampler = MaxTokensDynamicBatchSampler(
+                dataset=dataset,
+                size_fn=lambda x: len(x["input_ids"]) if "input_ids" in x else 0,
+                world_size=world_size,
+                rank=rank,
+                max_tokens=self.pack_to_max_tokens if self.pack_to_max_tokens else None,
+                batch_size=self.batch_size if not self.pack_to_max_tokens else None,
+            )
 
         return DataLoader(
             dataset,

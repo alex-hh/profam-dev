@@ -85,6 +85,7 @@ class ContextEncoderMixin:
         pass_res_pos_in_doc_as_position_ids: bool = False,
         max_seq_pos_in_doc: int = 1024,
         ignore_index: int = -100,
+        context_length_proportion: float = 0.7,
     ):
         super().__init__(config)
         self.tokenizer = tokenizer
@@ -108,6 +109,7 @@ class ContextEncoderMixin:
         self.pass_res_pos_in_seq_as_position_ids = pass_res_pos_in_seq_as_position_ids
         self.pass_res_pos_in_doc_as_position_ids = pass_res_pos_in_doc_as_position_ids
         self.ignore_index = ignore_index
+        self.context_length_proportion = context_length_proportion
         assert (
             sum(
                 [
@@ -225,8 +227,12 @@ class ContextEncoderMixin:
         Transforms a packed batch into a format suitable for batch processing.
         It parses the packed `input_ids` to extract documents, then splits each
         document into a context and one or more completion sequences.
-        Finally, it collects and pads all contexts and completions to be processed
-        in a single batch.
+
+        The number of sequences in the context is chosen adaptively for each batch
+        to minimize padding. A target context length is sampled relative to the
+        longest document in the batch, and each document's context is constructed
+        to be as close to this target length as possible.
+
         Returns:
             - A tensor of padded context sequences.
             - A tensor of padded completion sequences.
@@ -234,8 +240,6 @@ class ContextEncoderMixin:
         """
         if input_ids.shape[0] != 1:
             # This logic is designed for a single packed sequence.
-            # If you need to handle multiple packed sequences in a batch,
-            # this will need to be adapted.
             raise ValueError("reformat_inputs_for_context_encoding expects a batch size of 1 for the packed input.")
 
         sep_id = self.tokenizer.sep_token_id
@@ -245,11 +249,20 @@ class ContextEncoderMixin:
         doc_start_indices = (input_ids[0] == doc_start_id).nonzero(as_tuple=True)[0]
         n_docs_in_batch = len(doc_start_indices)
         
+        if n_docs_in_batch == 0:
+            return None, None, None
+
         documents = []
         for i in range(n_docs_in_batch):
             start_idx = doc_start_indices[i]
             end_idx = doc_start_indices[i+1] if i < n_docs_in_batch - 1 else input_ids.shape[1]
             documents.append(input_ids[0, start_idx:end_idx])
+
+        # --- Adaptive Context Length Selection ---
+        max_doc_len = max(len(d) for d in documents)
+        max_target_len = int(max_doc_len * self.context_length_proportion)
+        target_len = random.randint(0, max_target_len)
+        # ---
 
         all_contexts = []
         all_completions = []
@@ -262,9 +275,17 @@ class ContextEncoderMixin:
             if n_seqs_in_doc < 2:
                 continue # Need at least one context and one completion
 
-            # Randomly decide how many sequences form the context
-            n_context_seqs = random.randint(1, n_seqs_in_doc - 1)
-            
+            # --- Determine n_context_seqs based on target_len ---
+            # Find how many sequences we can take without exceeding target_len.
+            cumulative_lengths = sequence_end_indices + 1
+            # Number of sequences whose cumulative length is less than the target.
+            possible_n_context = (cumulative_lengths < target_len).sum().item()
+
+            # Ensure we have at least 1 sequence for context and 1 for completion.
+            n_context_seqs = max(1, possible_n_context)
+            n_context_seqs = min(n_context_seqs, n_seqs_in_doc - 1)
+            # ---
+
             # The context is everything up to the end of the last context sequence
             context_end_idx = sequence_end_indices[n_context_seqs - 1] + 1
             context = doc[:context_end_idx]

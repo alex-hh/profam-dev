@@ -172,7 +172,10 @@ def accuracy_from_outputs(
         # N.B. this also works for empty list
         ds_accuracies = {}
         for ds_name in set(dataset_names):
-            in_dataset_mask = np.array(dataset_names) == ds_name
+            if len(set(dataset_names)) > 1:
+                in_dataset_mask = np.array(dataset_names) == ds_name
+            else:
+                in_dataset_mask = torch.ones_like(accuracy, dtype=torch.bool)
             ds_accuracies[ds_name] = calc_accuracy_with_masks(
                 accuracy, sample_mask=in_dataset_mask, token_mask=non_padding_mask
             )
