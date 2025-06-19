@@ -137,109 +137,6 @@ class ContextEncoderMixin:
                 embedding_dim,
             )
     
-    def embed_inputs(
-            self,
-            input_ids_context,
-            input_ids_completion,
-            ):
-        inputs_embeds_context = self.token_embedder(input_ids_context)
-        inputs_embeds_completion = self.token_embedder(input_ids_completion)
-        if hasattr(self, "dtype"):
-            inputs_embeds_context = inputs_embeds_context.to(self.dtype)
-            inputs_embeds_completion = inputs_embeds_completion.to(self.dtype)
-
-        return inputs_embeds_context, inputs_embeds_completion
-
-
-    
-    def context_forward(self, context_embeddings):
-        past_key_values = InputAwareDynamicCache()
-        outputs = super().forward(
-            input_ids = None,
-            attention_mask=None,
-            position_ids=None,
-            past_key_values=past_key_values,
-            inputs_embeds=context_embeddings,
-            use_cache=True,
-            output_attentions=False,
-            output_hidden_states=False,
-            return_dict=True,
-        )
-        # we can add input_ids to dynamic cache but may not be necessary
-        # as these would just be fixed number of mask tokens anyway
-        return outputs
-
-    def forward_with_context(
-            self,
-            input_ids_context,
-            input_ids_completion,
-            labels=None,
-            ):
-        """Compute loss for *all* completion sequences in one decoder pass.
-
-        Steps:
-            1. Encode the evolutionary context once with the Perceiver → KV cache.
-            2. Tile (repeat) that cache along the batch dimension for each completion.
-            3. Flatten the completions to shape (B*M, L_max) and run a single Llama
-               forward call conditioned on the cached context.
-            4. Reshape logits / input_ids back to (B, M*L, …) so the outer
-               aggregation logic remains unchanged.
-        """
-
-        # ------------------------------------------------------------------
-        # 1. Encode context & build KV cache
-        # ------------------------------------------------------------------
-        context_embeddings = self.token_embedder(input_ids_context)
-        if hasattr(self, "dtype"):
-            context_embeddings = context_embeddings.to(self.dtype)
-
-        encoded_context = self.context_encoder(context_embeddings)
-
-        context_outputs = self.context_forward(encoded_context)
-        cache: InputAwareDynamicCache = context_outputs.past_key_values
-
-        # ------------------------------------------------------------------
-        # 2. Tile cache for each completion
-        # ------------------------------------------------------------------
-        batch_size, n_completions, comp_len = input_ids_completion.shape  # B, M, L
-        if n_completions > 1:
-            cache.batch_repeat_interleave(n_completions)  # in‑place
-
-        # ------------------------------------------------------------------
-        # 3. Flatten completions and build labels / masks
-        # ------------------------------------------------------------------
-        flat_input_ids = input_ids_completion.view(batch_size * n_completions, comp_len)
-
-        # Labels: ignore PAD tokens
-        flat_labels = flat_input_ids.clone()
-        flat_labels[flat_labels == self.tokenizer.pad_token_id] = self.ignore_index
-
-        # ------------------------------------------------------------------
-        # 4. Single decoder pass for all completions
-        # ------------------------------------------------------------------
-        outputs = super().forward(
-            input_ids=flat_input_ids,
-            attention_mask=None,
-            labels=flat_labels,
-            past_key_values=cache,
-            use_cache=True,  # we pass a cache, so keep this True
-            output_attentions=False,
-            output_hidden_states=False,
-            return_dict=True,
-        )
-
-        # ------------------------------------------------------------------
-        # 5. Reshape results back to (B, M*L, …) so caller code is unchanged
-        # ------------------------------------------------------------------
-        logits = outputs.logits  # (B*M, L, vocab)
-        logits = logits.view(batch_size, n_completions * comp_len, -1)
-
-        outputs.logits = logits
-        outputs.input_ids = flat_input_ids.view(batch_size, n_completions * comp_len)
-        # loss is already aggregated inside `outputs` (over non‑ignored tokens)
-        return outputs
-    
-
     def forward(
         self,
         input_ids: torch.LongTensor,
@@ -256,80 +153,146 @@ class ContextEncoderMixin:
         labels: Optional[torch.LongTensor] = None,
         **kwargs,  
     ):
-        batches = self.reformat_inputs_for_context_encoding(input_ids)
-        assert len(batches) > 0
-        labels=None
-        losses = []
-        logits = []
-        new_input_ids = []
-        for batch in batches:
-            outputs = self.forward_with_context(
-                batch["input_ids_context"],
-                batch["input_ids_completion"],
-                labels=labels,
+        # 1. Reformat the packed batch into contexts and completions
+        padded_contexts, padded_completions, context_completion_map = self.reformat_inputs_for_context_encoding(input_ids)
+
+        if padded_contexts is None:
+            # Handle case where no valid context/completion pairs are found
+            # Return a dummy output with zero loss
+            class DummyOutput(ModelOutput):
+                def __init__(self, loss, logits, input_ids):
+                    self.loss = loss
+                    self.logits = logits
+                    self.input_ids = input_ids
+            return DummyOutput(
+                loss=torch.tensor(0.0, device=input_ids.device, requires_grad=True),
+                logits=torch.empty((1,0,self.config.vocab_size), device=input_ids.device),
+                input_ids=torch.empty((1,0), dtype=torch.long, device=input_ids.device)
             )
-            losses.append(outputs.loss)
-            logits.append(outputs.logits)
-            new_input_ids.append(outputs.input_ids)
-        outputs.loss = torch.stack(losses).mean()
-        outputs.logits = torch.cat(logits, dim=1)
-        outputs.input_ids = torch.cat(new_input_ids, dim=1)
+
+        # 2. Embed all contexts and completions
+        context_embeddings = self.token_embedder(padded_contexts)
+        completion_embeddings = self.token_embedder(padded_completions)
+        
+        if hasattr(self, "dtype"):
+            context_embeddings = context_embeddings.to(self.dtype)
+            completion_embeddings = completion_embeddings.to(self.dtype)
+
+        # 3. Encode all contexts with the Perceiver
+        encoded_contexts = self.context_encoder(context_embeddings) # (n_contexts, n_latents, hidden_dim)
+
+        # 4. Prepare the final batch for the Llama model
+        # We need to pair each completion with its corresponding encoded context.
+        # encoded_contexts shape: (num_contexts, context_len, hidden_size)
+        # context_completion_map: (total_num_completions) -> context_idx
+        # We use the map to select the correct context for each completion.
+        selected_context_embeddings = encoded_contexts[context_completion_map] # (n_completions, n_latents, hidden_dim)
+
+        # 5. Concatenate context and completion embeddings
+        # final_embeddings shape: (total_num_completions, context_len + completion_len, hidden_size)
+        final_embeddings = torch.cat([selected_context_embeddings, completion_embeddings], dim=1)
+        
+        # 6. Create labels, masking out the context part
+        completion_labels = padded_completions.clone()
+        completion_labels[completion_labels == self.tokenizer.pad_token_id] = self.ignore_index
+        
+        context_len = selected_context_embeddings.shape[1]
+        context_labels = torch.full(
+            (completion_labels.shape[0], context_len), 
+            self.ignore_index, 
+            dtype=torch.long, 
+            device=input_ids.device
+        )
+        
+        final_labels = torch.cat([context_labels, completion_labels], dim=1)
+
+        # 7. A single forward pass through the base Llama model
+        outputs = super().forward(
+            input_ids=None,
+            attention_mask=None, # Causal mask is applied by default in Llama
+            inputs_embeds=final_embeddings,
+            labels=final_labels,
+            use_cache=False, # Not using cache during training with this setup
+            output_attentions=output_attentions,
+            output_hidden_states=output_hidden_states,
+            return_dict=return_dict,
+        )
+        outputs['input_ids'] = final_labels # for backward compatibility
         return outputs
 
     def reformat_inputs_for_context_encoding(self, input_ids):
         """
-        Transforms a packed batch into the requried format for the context encoder.
-        Should be used for debugging only.
+        Transforms a packed batch into a format suitable for batch processing.
+        It parses the packed `input_ids` to extract documents, then splits each
+        document into a context and one or more completion sequences.
+        Finally, it collects and pads all contexts and completions to be processed
+        in a single batch.
+        Returns:
+            - A tensor of padded context sequences.
+            - A tensor of padded completion sequences.
+            - A mapping from each completion to its original context index.
         """
-        assert input_ids.shape[0] == 1
-        sep_id = self.tokenizer.sep_token_id # marks end of a single sequence
-        doc_start_id = self.tokenizer.bos_token_id # marks start of a document
-        doc_start_indices = (input_ids == doc_start_id).nonzero()[:, 1]
-        n_docs_in_batch = len(doc_start_indices)
-        documents = []
-        start_idx = 0
-        for doc_idx in range(n_docs_in_batch):
-            doc_end_idx = doc_start_indices[doc_idx + 1] if doc_idx < n_docs_in_batch - 1 else input_ids.shape[1]
-            documents.append(input_ids[0, start_idx:doc_end_idx])
-            start_idx = doc_end_idx
-        assert len(documents) == n_docs_in_batch
+        if input_ids.shape[0] != 1:
+            # This logic is designed for a single packed sequence.
+            # If you need to handle multiple packed sequences in a batch,
+            # this will need to be adapted.
+            raise ValueError("reformat_inputs_for_context_encoding expects a batch size of 1 for the packed input.")
 
-        batches = []
-        for doc in documents:
-            n_seqs_in_doc = (doc == sep_id).sum().item()
-            
-            # Ensure we have at least 2 sequences for context + completion
+        sep_id = self.tokenizer.sep_token_id
+        doc_start_id = self.tokenizer.bos_token_id
+        
+        # Find where each document starts in the packed sequence
+        doc_start_indices = (input_ids[0] == doc_start_id).nonzero(as_tuple=True)[0]
+        n_docs_in_batch = len(doc_start_indices)
+        
+        documents = []
+        for i in range(n_docs_in_batch):
+            start_idx = doc_start_indices[i]
+            end_idx = doc_start_indices[i+1] if i < n_docs_in_batch - 1 else input_ids.shape[1]
+            documents.append(input_ids[0, start_idx:end_idx])
+
+        all_contexts = []
+        all_completions = []
+        context_completion_map = [] # a list of context indices, one for each completion
+
+        for i, doc in enumerate(documents):
+            sequence_end_indices = (doc == sep_id).nonzero(as_tuple=True)[0]
+            n_seqs_in_doc = len(sequence_end_indices)
+
             if n_seqs_in_doc < 2:
-                continue
-            
-            # Select a random number of sequences for context (at least 1, at most n_seqs_in_doc - 1)
+                continue # Need at least one context and one completion
+
+            # Randomly decide how many sequences form the context
             n_context_seqs = random.randint(1, n_seqs_in_doc - 1)
             
-            # Use all remaining sequences as completions
-            n_completion_seqs = n_seqs_in_doc - n_context_seqs
-            
-            sequence_end_indices = (doc == sep_id).nonzero()[:, 0]
-            context_end_idx = sequence_end_indices[n_context_seqs - 1].item() + 1
+            # The context is everything up to the end of the last context sequence
+            context_end_idx = sequence_end_indices[n_context_seqs - 1] + 1
             context = doc[:context_end_idx]
-            assert context[-1] == sep_id
+            all_contexts.append(context)
             
-            completions = []
+            # The rest are completions
             completion_start_idx = context_end_idx
-            for end_of_seq_idx in sequence_end_indices[n_context_seqs:]:
-                completion = doc[completion_start_idx:end_of_seq_idx + 1]
-                assert completion[-1] == sep_id
-                completions.append(completion)
-                completion_start_idx = end_of_seq_idx + 1
-            
-            # Use the collator to pad and stack in one step
-            completions_tensor = basic_batch_collator(completions, self.tokenizer.pad_token_id)
-            batches.append(
-                {
-                    "input_ids_context": context.unsqueeze(0),
-                    "input_ids_completion": completions_tensor.unsqueeze(0),
-                }
-            )
-        return batches
+            for seq_end_idx in sequence_end_indices[n_context_seqs:]:
+                completion = doc[completion_start_idx : seq_end_idx + 1]
+                all_completions.append(completion)
+                # This completion belongs to the context we just added
+                context_completion_map.append(len(all_contexts) - 1)
+                completion_start_idx = seq_end_idx + 1
+
+        if not all_completions:
+             return None, None, None # No valid context/completion pairs found
+
+        # Pad contexts and completions
+        padded_contexts = basic_batch_collator(all_contexts, self.tokenizer.pad_token_id)
+        padded_completions = basic_batch_collator(all_completions, self.tokenizer.pad_token_id)
+        
+        # Move to the same device as input_ids
+        device = input_ids.device
+        padded_contexts = padded_contexts.to(device)
+        padded_completions = padded_completions.to(device)
+        context_completion_map = torch.tensor(context_completion_map, dtype=torch.long, device=device)
+
+        return padded_contexts, padded_completions, context_completion_map
 
 
 if __name__ == "__main__":
@@ -378,8 +341,7 @@ if __name__ == "__main__":
 
 
     context_encoder = PerceiverContextEncoder(perceiver_config)
-    llama_model = LlamaForCausalLM(llama_config)
-
+    
     model = ContextEncoderWrappedLlamaModel(
         config=llama_config,
         token_embedder="model.embed_tokens",
@@ -388,9 +350,30 @@ if __name__ == "__main__":
         context_encoder=context_encoder,
     )
 
+    # --- Create a dummy packed batch ---
+    # This simulates a packed batch from the dataloader.
+    # It contains multiple documents, each starting with bos_token_id
+    # and sequences separated by sep_token_id.
+    
+    bos = tokenizer.bos_token_id
+    sep = tokenizer.sep_token_id
+    
+    # Document 1: 2 sequences
+    doc1_seq1 = torch.randint(10, 50, (20,))
+    doc1_seq2 = torch.randint(10, 50, (30,))
+    doc1 = torch.cat([torch.tensor([bos]), doc1_seq1, torch.tensor([sep]), doc1_seq2, torch.tensor([sep])])
 
+    # Document 2: 3 sequences
+    doc2_seq1 = torch.randint(10, 50, (15,))
+    doc2_seq2 = torch.randint(10, 50, (25,))
+    doc2_seq3 = torch.randint(10, 50, (35,))
+    doc2 = torch.cat([torch.tensor([bos]), doc2_seq1, torch.tensor([sep]), doc2_seq2, torch.tensor([sep]), doc2_seq3, torch.tensor([sep])])
+
+    # Pack documents into a single tensor for the batch
+    packed_input_ids = torch.cat([doc1, doc2]).unsqueeze(0) # shape (1, seq_len)
+    
     batch = {
-        "input_ids_context": torch.randint(0, vocab_size, (1, 333)),
-        "input_ids_completion": torch.randint(0, vocab_size, (1, 3, 15)),
+        "input_ids": packed_input_ids,
     }
-    model(**batch)
+    outputs = model(**batch)
+    print("Test successful. Output loss:", outputs.loss)
