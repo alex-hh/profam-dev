@@ -33,7 +33,7 @@ config:
     factor: 32.0 # model handles sequences up to {factor} times longer than orig max contex
     high_freq_factor: 4.0
     low_freq_factor: 1.0
-    original_max_position_embeddings: 8192 # indicates max seq len model initially trained with
+    original_max_position_embeddings: 32000 # indicates max seq len model initially trained with
     rope_type: "llama3"
   rope_theta: 500000.0 # higher means longer context at expense of fine detail
   tie_word_embeddings: false
