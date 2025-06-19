@@ -6,6 +6,7 @@ from typing import Any, Dict, Optional
 
 import hydra
 import numpy as np
+import pandas as pd
 import torch
 import tqdm
 from lightning import LightningModule
@@ -17,7 +18,7 @@ from transformers import PreTrainedTokenizerFast
 from transformers.cache_utils import DynamicCache
 from transformers.optimization import get_scheduler
 
-from src.constants import BASEDIR, aa_letters
+from src.constants import BASEDIR, aa_letters, aa_letters_lower
 from src.data.objects import StringObject
 from src.data.tokenizers import ProFamTokenizer
 from src.models import metrics
@@ -69,10 +70,11 @@ class BaseLitModule(LightningModule):
         scheduler_name: Optional[str] = None,
         num_warmup_steps: int = 1000,
         num_training_steps: Optional[int] = None,
-        scoring_max_tokens: int = 10240,
+        scoring_max_tokens: int = 32000,
         optimizer: str = "adamw",
         override_optimizer_on_load: bool = False,  # if True overwrite lr params from checkpoint w config params
         ignore_index: int = -100,
+        proteingym_csv_save_path: Optional[str] = "proteingym_results.csv",
     ) -> None:
         super().__init__()
         self.model = model
@@ -87,6 +89,12 @@ class BaseLitModule(LightningModule):
         self.scoring_max_tokens = scoring_max_tokens
         self.override_optimizer_on_load = override_optimizer_on_load
         self.ignore_index = ignore_index
+        if proteingym_csv_save_path is not None:
+            self.proteingym_csv_save_path = proteingym_csv_save_path.replace(
+                ".csv", f"_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv"
+            )
+        else:
+            self.proteingym_csv_save_path = None
 
     def configure_optimizers(self) -> Dict[str, Any]:
         optimizer_name = self.hparams.get("optimizer", "adamw")
@@ -143,6 +151,37 @@ class BaseLitModule(LightningModule):
             }
         return optim_dict
 
+    # def compute_consumed_samples(self, steps_since_resume=0):
+    #     app_state = AppState()
+
+    #     if self.cfg.get('rampup_batch_size', None):
+    #         current_global_batch_size = get_current_global_batch_size() if get_current_global_batch_size() else 1
+    #         consumed_samples = self.prev_consumed_samples + self.if_first_step * current_global_batch_size
+    #     else:
+    #         consumed_samples = (
+    #             self.init_consumed_samples
+    #             + steps_since_resume
+    #             * app_state.data_parallel_size
+    #             * self.cfg.micro_batch_size
+    #             * get_num_microbatches()
+    #         )
+    #     return int(consumed_samples)
+
+    # def _compute_consumed_samples_after_training_step(self):
+    #     # Add +1 to account for the current batch, which is not counted yet in `trainer.global_step`.
+    #     if not hasattr(self, 'init_global_step'):
+    #         self.init_global_step = 0  # in case this method is called before training starts.
+    #     return self.compute_consumed_samples(self.trainer.global_step + 1 - self.init_global_step)
+
+    # def _extract_consumed_samples_from_ckpt(self, ckpt_path):
+    #     try:
+    #         init_consumed_samples = int(float(re.findall(r"consumed_samples\=([0-9]+.[0-9]+)", ckpt_path)[0]))
+    #     except (ValueError, TypeError, IndexError):
+    #         logging.warning("Cannot parse the checkpoint file to get the consumed samples. assume it is zero.")
+    #         init_consumed_samples = 0
+
+    #     return init_consumed_samples
+
     def get_forward_kwargs(self, batch):
         return {}
 
@@ -194,28 +233,26 @@ class BaseLitModule(LightningModule):
         # N.B. actually val logging is a bit different because of this ds name thing
         loss = outputs.loss
         n_tokens = batch["input_ids"].shape[-1]
+        if step_name == "train":
+            ds_names = None
+        else:
+            ds_names = batch["ds_name"].text
         dataset_accuracies = metrics.accuracy_from_outputs(
+            batch["input_ids"],
             outputs,
             batch["labels"],
             ignore_index=self.ignore_index,
-            dataset_names=batch[
-                "ds_name"
-            ].text,  # a list of dataset names (StringObject.text)
+            dataset_names=ds_names,  # a list of dataset names (StringObject.text)
             ignore_token_ids=self.tokenizer.convert_tokens_to_ids(
                 ["-", "X", "x", "[start-of-document]"]
-                + [aa.lower() for aa in aa_letters]
+                + aa_letters_lower
                 + self.tokenizer.all_special_tokens
             ),
             sep_token_id=self.tokenizer.sep_token_id,
             bos_token_id=self.tokenizer.bos_token_id,
             calc_full_no_context_accuracies=True,
         )
-        has_3di = torch.isin(
-            batch["input_ids"],
-            torch.tensor(
-                self.tokenizer.convert_tokens_to_ids([aa.lower() for aa in aa_letters])
-            ).to(batch["input_ids"]),
-        ).any()
+        has_3di = False
 
         global_metrics = {
             "loss": loss,
@@ -236,6 +273,7 @@ class BaseLitModule(LightningModule):
                 # accuracy where coordinates are available
                 aa_has_coords_mask = batch["interleaved_coords_mask"].any((-1, -2))
                 has_coords_dataset_accuracies = metrics.accuracy_from_outputs(
+                    batch["input_ids"],
                     outputs,
                     batch["labels"],
                     ignore_index=self.ignore_index,
@@ -244,7 +282,7 @@ class BaseLitModule(LightningModule):
                     ].text,  # a list of dataset names (StringObject.text)
                     ignore_token_ids=self.tokenizer.convert_tokens_to_ids(
                         ["-", "X", "x"]
-                        + [aa.lower() for aa in aa_letters]
+                        + aa_letters_lower
                         + self.tokenizer.all_special_tokens
                     ),
                     sep_token_id=self.tokenizer.sep_token_id,
@@ -268,6 +306,7 @@ class BaseLitModule(LightningModule):
 
         if has_3di:
             dataset_accuracies_3di = metrics.accuracy_from_outputs(
+                batch["input_ids"],
                 outputs,
                 batch["labels"],
                 ignore_index=self.ignore_index,
@@ -303,6 +342,8 @@ class BaseLitModule(LightningModule):
 
         is_single_dataset_batch = len(set(batch["ds_name"].text)) == 1
         for ds_name in set(batch["ds_name"].text):
+            if ds_name not in dataset_accuracies:
+                continue
             ds_metrics = {
                 f"{step_name}/{ds_name}/aa_accuracy": dataset_accuracies[ds_name],
                 f"{step_name}/{ds_name}/aa_accuracy_first_sequence": dataset_accuracies[
@@ -484,7 +525,7 @@ class BaseFamilyLitModule(BaseLitModule):
         scheduler_name: Optional[str] = None,
         num_warmup_steps: int = 1000,
         num_training_steps: Optional[int] = None,
-        scoring_max_tokens: int = 8000,
+        scoring_max_tokens: int = 32_000,
         use_kv_cache_for_scoring: bool = True,
         embed_coords: bool = False,
         override_optimizer_on_load: bool = False,
@@ -770,7 +811,7 @@ class BaseFamilyLitModule(BaseLitModule):
         if structure_tokens:
             bad_aas = bad_aas + aa_letters
         else:
-            bad_aas = bad_aas + [aa.lower() for aa in aa_letters]
+            bad_aas = bad_aas + aa_letters_lower
 
         # each 'word' is treated as a list of tokens
         # TODO: write test for this with random model.
@@ -884,7 +925,7 @@ class BaseFamilyLitModule(BaseLitModule):
             input_residue_index=batch.get("residue_index", None),
             completion_residue_index=batch.get("completion_residue_index", None),
             use_cache=self.use_kv_cache_for_scoring,
-            batch_size=max((self.scoring_max_tokens - L_prompt) // L, 1)
+            batch_size=max((self.scoring_max_tokens) // (L + L_prompt), 1)
             if self.use_kv_cache_for_scoring
             else 1,
         )
@@ -895,6 +936,15 @@ class BaseFamilyLitModule(BaseLitModule):
                 lls.astype(np.float32),
                 batch["DMS_scores"][0].to(torch.float32).cpu().numpy(),
             )
+        # save results to csv
+        completion_length = batch["completion_ids"].shape[-1]
+        n_completions = batch["completion_ids"].shape[1]
+        DMS_id = batch["DMS_id"].text[0]
+        if self.proteingym_csv_save_path is not None:
+            with open(self.proteingym_csv_save_path, "a") as f:
+                f.write(
+                    f"{DMS_id},{completion_length},{n_completions},{spearman_corr}\n"
+                )
         # TODO: log the specific landscape name
         self.log(
             "gym/spearman",
@@ -1085,6 +1135,7 @@ class BaseFamilyLitModule(BaseLitModule):
         forward_kwargs = self.get_forward_kwargs(batch)
         # TODO: write a wrapper to compute loss / metrics if we have 3di tokens?
         # one option would be to write our own versions of classes llike llamaforcausallm
+
         outputs = self(
             input_ids=batch["input_ids"],
             attention_mask=batch["attention_mask"],
