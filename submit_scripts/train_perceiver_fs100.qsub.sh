@@ -3,7 +3,7 @@
 # Train ProFam
 
 #$ -l tmem=127G
-#$ -l gpu=true
+#$ -l gpu=1
 #$ -l gpu_type=(a40|a10|a100|a100_80)
 #$ -l h_rt=95:55:30
 #$ -S /bin/bash
@@ -22,6 +22,7 @@ ROOT_DIR='/SAN/orengolab/cath_plm/ProFam/profam'
 cd $ROOT_DIR
 export WANDB__SERVICE_WAIT=900
 export PYTHONPATH=$PYTHONPATH:$ROOT_DIR
+export CUDA_LAUNCH_BLOCKING=1
 python ${ROOT_DIR}/src/train.py \
 experiment=train_perceiver
 date
