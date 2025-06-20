@@ -144,6 +144,24 @@ class ContextEncoderMixin:
                 embedding_dim,
             )
     
+    def prepare_embeddings(self, input_ids, residue_index=None, coords=None, sequence_index=None):
+        if input_ids is None:
+            return None
+
+        base_embeds = self.token_embedder(input_ids)
+
+        if self.tokenizer.embed_residue_index and residue_index is not None and hasattr(self, "residue_index_embedding"):
+            base_embeds += self.residue_index_embedding(residue_index)
+        else:
+            raise ValueError("Residue Index embedding must be used with ContextEncoderMixin")
+        if self.embed_coords and coords is not None and hasattr(self, "coords_embedding"):
+             base_embeds += self.coords_embedding(coords)
+        
+        if self.embed_sequence_index and sequence_index is not None and hasattr(self, "sequence_index_embedding"):
+             base_embeds += self.sequence_index_embedding(sequence_index)
+        
+        return base_embeds
+    
     def forward(
         self,
         input_ids: torch.LongTensor,
@@ -161,9 +179,17 @@ class ContextEncoderMixin:
         **kwargs,  
     ):
         # 1. Reformat the packed batch into lists of contexts and completions
-        all_contexts, all_completions, context_completion_map = self.reformat_inputs_for_context_encoding(input_ids)
-
-        if not all_completions:
+        reformatted_inputs = self.reformat_inputs_for_context_encoding(
+            input_ids,
+            residue_index=residue_index
+        )
+        all_contexts, all_completions, context_completion_map = (
+            reformatted_inputs['contexts'], 
+            reformatted_inputs['completions'], 
+            reformatted_inputs['context_completion_map']
+        )
+        
+        if not all_completions['input_ids']:
             # Handle case where no valid context/completion pairs are found
             class DummyOutput(ModelOutput):
                 def __init__(self, loss, logits, input_ids):
@@ -177,8 +203,8 @@ class ContextEncoderMixin:
             )
 
         # 2. Enforce max_tokens_in_batch by truncating if necessary
-        n_completions = len(all_completions)
-        padded_completion_len = max(len(c) for c in all_completions)
+        n_completions = len(all_completions['input_ids'])
+        padded_completion_len = max(len(c) for c in all_completions['input_ids'])
         context_len = self.context_encoder.config.num_latents
         final_seq_len = context_len + padded_completion_len
         total_tokens = n_completions * final_seq_len
@@ -186,20 +212,34 @@ class ContextEncoderMixin:
         if total_tokens > self.max_tokens_in_batch:
             new_n_completions = max(1, self.max_tokens_in_batch // final_seq_len)
             indices = torch.randperm(n_completions)[:new_n_completions].tolist()
-            all_completions = [all_completions[i] for i in indices]
+            all_completions['input_ids'] = [all_completions['input_ids'][i] for i in indices]
+            if 'residue_index' in all_completions:
+                all_completions['residue_index'] = [all_completions['residue_index'][i] for i in indices]
             context_completion_map = [context_completion_map[i] for i in indices]
 
         # 3. Filter contexts to only those needed and create final padded tensors
         context_completion_map_tensor = torch.tensor(context_completion_map, dtype=torch.long, device=input_ids.device)
         used_context_indices, remap_indices = torch.unique(context_completion_map_tensor, return_inverse=True)
 
-        final_contexts_list = [all_contexts[i] for i in used_context_indices.tolist()]
-        
-        padded_contexts = basic_batch_collator(final_contexts_list, self.tokenizer.pad_token_id)
-        padded_completions = basic_batch_collator(all_completions, self.tokenizer.pad_token_id)
+        final_contexts_list = {
+            'input_ids': [all_contexts['input_ids'][i] for i in used_context_indices.tolist()]
+        }
+        if 'residue_index' in all_contexts:
+            final_contexts_list['residue_index'] = [all_contexts['residue_index'][i] for i in used_context_indices.tolist()]
+        if 'coords' in all_contexts:
+            raise NotImplementedError("Coords not implemented yet")
+        padded_contexts_input_ids = basic_batch_collator(final_contexts_list['input_ids'], self.tokenizer.pad_token_id)
+        padded_contexts_residue_index = None
+        if 'residue_index' in final_contexts_list:
+            padded_contexts_residue_index = basic_batch_collator(final_contexts_list['residue_index'], 0) # pad with 0
+
+        padded_completions = basic_batch_collator(all_completions['input_ids'], self.tokenizer.pad_token_id)
         
         # 4. Embed all contexts and completions
-        context_embeddings = self.token_embedder(padded_contexts)
+        context_embeddings = self.prepare_embeddings(
+            input_ids=padded_contexts_input_ids,
+            residue_index=padded_contexts_residue_index
+        )
         completion_embeddings = self.token_embedder(padded_completions)
         
         if hasattr(self, "dtype"):
@@ -244,7 +284,7 @@ class ContextEncoderMixin:
         outputs['input_ids'] = final_labels # for backward compatibility
         return outputs
 
-    def reformat_inputs_for_context_encoding(self, input_ids):
+    def reformat_inputs_for_context_encoding(self, input_ids, **tensors_to_split):
         """
         Transforms a packed batch into a format suitable for batch processing.
         It parses the packed `input_ids` to extract documents, then splits each
@@ -256,13 +296,17 @@ class ContextEncoderMixin:
         to be as close to this target length as possible.
 
         Returns:
-            - A list of unpadded context sequence tensors.
-            - A list of unpadded completion sequence tensors.
+            - A dictionary containing lists of unpadded context tensors.
+            - A dictionary containing lists of unpadded completion tensors.
             - A list mapping each completion to its original context index.
         """
         if input_ids.shape[0] != 1:
             # This logic is designed for a single packed sequence.
             raise ValueError("reformat_inputs_for_context_encoding expects a batch size of 1 for the packed input.")
+
+        for name, tensor in tensors_to_split.items():
+            if tensor is not None and tensor.shape != input_ids.shape:
+                raise ValueError(f"Shape of '{name}' does not match 'input_ids'.")
 
         sep_id = self.tokenizer.sep_token_id
         doc_start_id = self.tokenizer.bos_token_id
@@ -272,25 +316,40 @@ class ContextEncoderMixin:
         n_docs_in_batch = len(doc_start_indices)
         
         if n_docs_in_batch == 0:
-            return None, None, None
+            return {'contexts': {}, 'completions': {}, 'context_completion_map': []}
 
-        documents = []
+        documents = {}
+        main_tensor = input_ids[0]
+        documents['input_ids'] = []
+        for name, tensor in tensors_to_split.items():
+            if tensor is not None:
+                documents[name] = []
+
         for i in range(n_docs_in_batch):
             start_idx = doc_start_indices[i]
             end_idx = doc_start_indices[i+1] if i < n_docs_in_batch - 1 else input_ids.shape[1]
-            documents.append(input_ids[0, start_idx:end_idx])
+            documents['input_ids'].append(main_tensor[start_idx:end_idx])
+            for name, tensor in tensors_to_split.items():
+                 if tensor is not None:
+                    documents[name].append(tensor[0, start_idx:end_idx])
 
         # --- Adaptive Context Length Selection ---
-        max_doc_len = max(len(d) for d in documents)
+        max_doc_len = max(len(d) for d in documents['input_ids'])
         max_target_len = min(int(max_doc_len * self.max_context_length_proportion), self.abs_max_context_tokens)
         target_len = random.randint(0, max_target_len)
         # ---
 
-        all_contexts = []
-        all_completions = []
+        all_contexts = {'input_ids': []}
+        all_completions = {'input_ids': []}
+        for name in tensors_to_split:
+            if tensors_to_split[name] is not None:
+                all_contexts[name] = []
+                all_completions[name] = []
+        
         context_completion_map = [] # a list of context indices, one for each completion
 
-        for i, doc in enumerate(documents):
+        for i in range(len(documents['input_ids'])):
+            doc = documents['input_ids'][i]
             sequence_end_indices = (doc == sep_id).nonzero(as_tuple=True)[0]
             n_seqs_in_doc = len(sequence_end_indices)
 
@@ -310,22 +369,31 @@ class ContextEncoderMixin:
 
             # The context is everything up to the end of the last context sequence
             context_end_idx = sequence_end_indices[n_context_seqs - 1] + 1
-            context = doc[:context_end_idx]
-            all_contexts.append(context)
+            
+            context_input_ids = doc[:context_end_idx]
+            all_contexts['input_ids'].append(context_input_ids)
+            for name in tensors_to_split:
+                if tensors_to_split[name] is not None:
+                    all_contexts[name].append(documents[name][i][:context_end_idx])
             
             # The rest are completions
             completion_start_idx = context_end_idx
             for seq_end_idx in sequence_end_indices[n_context_seqs:]:
-                completion = doc[completion_start_idx : seq_end_idx + 1]
-                all_completions.append(completion)
+                completion_input_ids = doc[completion_start_idx : seq_end_idx + 1]
+                all_completions['input_ids'].append(completion_input_ids)
+
+                for name in tensors_to_split:
+                    if tensors_to_split[name] is not None:
+                        all_completions[name].append(documents[name][i][completion_start_idx : seq_end_idx + 1])
+
                 # This completion belongs to the context we just added
-                context_completion_map.append(len(all_contexts) - 1)
+                context_completion_map.append(len(all_contexts['input_ids']) - 1)
                 completion_start_idx = seq_end_idx + 1
 
-        if not all_completions:
-             return [], [], [] # No valid context/completion pairs found
+        if not all_completions['input_ids']:
+             return {'contexts': all_contexts, 'completions': all_completions, 'context_completion_map': []}
 
-        return all_contexts, all_completions, context_completion_map
+        return {'contexts': all_contexts, 'completions': all_completions, 'context_completion_map': context_completion_map}
 
 
 if __name__ == "__main__":
@@ -364,7 +432,7 @@ if __name__ == "__main__":
         mask_token="?",
         seq_struct_sep_token="|",
         add_final_sep=True,
-        add_bos_token=True,
+        add_bos_token=False, # This is handled manually by the packing logic
         add_document_token=True,
         mask_below_plddt=80,  # > 90 is 'very high' confidence in af browser
         max_res_pos_in_seq=1024,
@@ -405,8 +473,12 @@ if __name__ == "__main__":
     # Pack documents into a single tensor for the batch
     packed_input_ids = torch.cat([doc1, doc2]).unsqueeze(0) # shape (1, seq_len)
     
+    # Create dummy residue_index
+    packed_residue_index = torch.arange(packed_input_ids.shape[1]).unsqueeze(0) % 1024
+
     batch = {
         "input_ids": packed_input_ids,
+        "residue_index": packed_residue_index,
     }
     outputs = model(**batch)
     print("Test successful. Output loss:", outputs.loss)

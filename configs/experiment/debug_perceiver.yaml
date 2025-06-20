@@ -40,7 +40,7 @@ model:
   num_training_steps: 9000000000
   lr: 1e-3
   embed_sequence_index: false
-  embed_residue_index: false
+  embed_residue_index: true
 
 data:
   dataset_builders:
