@@ -1,22 +1,18 @@
 """
 Created by Jude Wells 2025-04-14
 
-This module contains a mixin class for Perceiver based models.
-forward method requires input_ids_context and input_ids_completion.
-Perceiver model is used to encode the context as a fixed length set of embeddings.
-subsequently LlamaForCausalLM model is used to predict the completion sequences
-autoregressively.
+This module contains a model that uses a Perceiver to encode context for a Llama model.
+The Perceiver model encodes a variable-length context into a fixed-size set of latent embeddings.
+These latents are then prepended to the input of a LlamaForCausalLM, which predicts
+completion sequences autoregressively.
 
-We create a new Mixin class which has is wrapped with a LlamaForCausalLM model
-and the Perceiver mixing class needs to be instantiated with a context_encoder
-
-Forward method consists of the following steps:
-1. create the token embeddings for the context and the completion sequences (including residue pos, coords, etc)
-2. pass the context token embeddings through the doc encoder (Perceiver) to get a fixed length set of embeddings
-3. forward pass the context context embeddings with the cache to get llama model KV cache
-4. create batches where each element is the cached context and a single completion sequence embedding
-5. Do llama forward pass on the batch
-6. mask the loss to ensure we don't calculate loss for the context
+The forward method consists of the following steps:
+1. Reformat a packed batch of documents into context and completion sequences.
+2. Embed the context tokens and add positional information.
+3. Pass the context embeddings through the Perceiver encoder to get a fixed number of latent embeddings.
+4. Prepare a new batch where each item consists of the encoded context latents followed by a completion sequence's embeddings.
+5. Perform a single forward pass through the base Llama model using the combined embeddings.
+6. Calculate loss only on the completion part of the sequences.
 """
 
 from typing import Any, Dict, List, Optional, Union
@@ -37,7 +33,7 @@ from src.utils.utils import nested_getattr
 
 def basic_batch_collator(completion_input_ids, pad_id):
     """
-    pads all to max length in list and stacks
+    Pads all to max length in list and stacks.
     """
     max_length = max(len(ids) for ids in completion_input_ids)
     return torch.nn.utils.rnn.pad_sequence(
@@ -48,19 +44,25 @@ def basic_batch_collator(completion_input_ids, pad_id):
 
 class PerceiverContextEncoder(nn.Module):
     """
-    Perceiver model takes embeddings for a variable length context
-    maps these down to a fixed number of learned latent vectors using
-    cross-attention. Followed by multiple layers of self-attention on
+    Perceiver model that takes embeddings for a variable-length context,
+    maps them down to a fixed number of learned latent vectors using
+    cross-attention, followed by multiple layers of self-attention on
     the latent vectors.
     """
-    def __init__(self, config):
+    def __init__(self, config: PerceiverConfig, embedding_dim: int, max_res_pos_in_seq: int):
         super().__init__()
         self.config = config
         self.encoder = PerceiverModel(config)
+        self.residue_index_embedding = nn.Embedding(
+            max_res_pos_in_seq, embedding_dim
+        )
     
-    def forward(self, context_token_embeddings, attention_mask=None):
+    def forward(self, context_token_embeddings, context_residue_index, attention_mask=None):
+        positional_embeds = self.residue_index_embedding(context_residue_index)
+        final_embeddings = context_token_embeddings + positional_embeds
+        
         embeddings = self.encoder(
-            inputs=context_token_embeddings,
+            inputs=final_embeddings,
             attention_mask=attention_mask,
             output_hidden_states=False,
             return_dict=True,
@@ -68,7 +70,7 @@ class PerceiverContextEncoder(nn.Module):
         return embeddings["last_hidden_state"]
 
 
-class ContextEncoderMixin:
+class ContextEncoderLlamaModel(LlamaForCausalLM):
     def __init__(
         self,
         config: LlamaConfig,
@@ -89,21 +91,21 @@ class ContextEncoderMixin:
         abs_max_context_tokens: int = 256_000,
         max_tokens_in_batch: int = 42_000,
     ):
+        # Call the parent constructor FIRST. This is required for all nn.Module subclasses.
+        # It initializes the base Llama model and its weights.
         super().__init__(config)
+        self.add_module("context_encoder", context_encoder)
+
+        # Now, define and assign all custom attributes and layers.
+        # PyTorch will automatically register these as submodules.
         self.tokenizer = tokenizer
         self.context_encoder = context_encoder
         self.embed_residue_index = tokenizer.embed_residue_index
-        self.start_residue_index = (
-            start_residue_index  # TODO: double-check this is consistent
-        )
-        # TODO: avoid re-tracking - does this happen automatically?
-        self.token_embedder = nested_getattr(
-            self, token_embedder
-        )  # TODO: use self.embed_tokens or sthg
-        self.require_residue_index = require_residue_index
-        self.tokenizer = tokenizer
-        self.embed_coords = embed_coords
         self.start_residue_index = start_residue_index
+        self.token_embedder_path = token_embedder
+        self.post_init()
+        self.require_residue_index = require_residue_index
+        self.embed_coords = embed_coords
         self.num_atoms = 4
         self.embed_sequence_index = embed_sequence_index
         self.max_seq_pos_in_doc = max_seq_pos_in_doc
@@ -125,43 +127,41 @@ class ContextEncoderMixin:
             )
             <= 1
         ), (
-            "Only one of pass_constant_position_ids_for_global_index,"
-            "pass_residue_position_ids_in_seq_for_global_index, pass_residue_position_ids_in_doc_for_global_index can be True"
+            "Only one of pass_constant_position_ids, pass_res_pos_in_seq_as_position_ids, "
+            "and pass_res_pos_in_doc_as_position_ids can be True."
         )
+        
         if self.embed_coords:
-            self.coords_embedding = nn.Linear(
-                self.num_atoms * 3,
-                embedding_dim,
-                bias=False,
-            )
-        if self.tokenizer.embed_residue_index:
-            self.residue_index_embedding = nn.Embedding(
-                self.tokenizer.max_res_pos_in_seq, embedding_dim
-            )
+            raise NotImplementedError("Coords embedding not implemented yet")
+        if not self.tokenizer.embed_residue_index:
+             raise ValueError("Residue Index embedding must be enabled in the tokenizer for ContextEncoderLlamaModel.")
+        
         if self.embed_sequence_index:
-            self.sequence_index_embedding = nn.Embedding(
-                self.max_seq_pos_in_doc,
-                embedding_dim,
-            )
-    
-    def prepare_embeddings(self, input_ids, residue_index=None, coords=None, sequence_index=None):
+            raise NotImplementedError("Sequence Index embedding not implemented yet")
+
+        # Finally, get a reference to the token embedder layer from the base model.
+        self.token_embedder = nested_getattr(self, self.token_embedder_path)
+
+    def get_input_embeddings(self):
+        return self.token_embedder
+
+    def set_input_embeddings(self, value):
+        self.token_embedder = value
+
+    def prepare_embeddings(self, input_ids, coords=None, sequence_index=None):
         if input_ids is None:
             return None
 
         base_embeds = self.token_embedder(input_ids)
-
-        if self.tokenizer.embed_residue_index and residue_index is not None and hasattr(self, "residue_index_embedding"):
-            base_embeds += self.residue_index_embedding(residue_index)
-        else:
-            raise ValueError("Residue Index embedding must be used with ContextEncoderMixin")
+        
         if self.embed_coords and coords is not None and hasattr(self, "coords_embedding"):
-             base_embeds += self.coords_embedding(coords)
+             raise NotImplementedError("Coords embedding not implemented yet")
         
         if self.embed_sequence_index and sequence_index is not None and hasattr(self, "sequence_index_embedding"):
-             base_embeds += self.sequence_index_embedding(sequence_index)
+             raise NotImplementedError("Sequence Index embedding not implemented yet")
         
         return base_embeds
-    
+
     def forward(
         self,
         input_ids: torch.LongTensor,
@@ -227,7 +227,8 @@ class ContextEncoderMixin:
         if 'residue_index' in all_contexts:
             final_contexts_list['residue_index'] = [all_contexts['residue_index'][i] for i in used_context_indices.tolist()]
         if 'coords' in all_contexts:
-            raise NotImplementedError("Coords not implemented yet")
+             raise NotImplementedError("Coords not implemented yet")
+        
         padded_contexts_input_ids = basic_batch_collator(final_contexts_list['input_ids'], self.tokenizer.pad_token_id)
         padded_contexts_residue_index = None
         if 'residue_index' in final_contexts_list:
@@ -238,8 +239,8 @@ class ContextEncoderMixin:
         # 4. Embed all contexts and completions
         context_embeddings = self.prepare_embeddings(
             input_ids=padded_contexts_input_ids,
-            residue_index=padded_contexts_residue_index
         )
+        # For completions, we only need token embeddings, as RoPE is applied inside Llama.
         completion_embeddings = self.token_embedder(padded_completions)
         
         if hasattr(self, "dtype"):
@@ -247,7 +248,10 @@ class ContextEncoderMixin:
             completion_embeddings = completion_embeddings.to(self.dtype)
 
         # 5. Encode all contexts with the Perceiver
-        encoded_contexts = self.context_encoder(context_embeddings) # (n_used_contexts, n_latents, hidden_dim)
+        encoded_contexts = self.context_encoder(
+            context_embeddings, 
+            padded_contexts_residue_index
+        ) # (n_used_contexts, n_latents, hidden_dim)
 
         # 6. Prepare the final batch for the Llama model
         # Select the correct encoded context for each completion using the remapped indices
@@ -296,12 +300,9 @@ class ContextEncoderMixin:
         to be as close to this target length as possible.
 
         Returns:
-            - A dictionary containing lists of unpadded context tensors.
-            - A dictionary containing lists of unpadded completion tensors.
-            - A list mapping each completion to its original context index.
+            A dictionary with 'contexts', 'completions', and 'context_completion_map'.
         """
         if input_ids.shape[0] != 1:
-            # This logic is designed for a single packed sequence.
             raise ValueError("reformat_inputs_for_context_encoding expects a batch size of 1 for the packed input.")
 
         for name, tensor in tensors_to_split.items():
@@ -311,7 +312,6 @@ class ContextEncoderMixin:
         sep_id = self.tokenizer.sep_token_id
         doc_start_id = self.tokenizer.bos_token_id
         
-        # Find where each document starts in the packed sequence
         doc_start_indices = (input_ids[0] == doc_start_id).nonzero(as_tuple=True)[0]
         n_docs_in_batch = len(doc_start_indices)
         
@@ -333,11 +333,10 @@ class ContextEncoderMixin:
                  if tensor is not None:
                     documents[name].append(tensor[0, start_idx:end_idx])
 
-        # --- Adaptive Context Length Selection ---
+        # adaptive context length selection
         max_doc_len = max(len(d) for d in documents['input_ids'])
         max_target_len = min(int(max_doc_len * self.max_context_length_proportion), self.abs_max_context_tokens)
         target_len = random.randint(0, max_target_len)
-        # ---
 
         all_contexts = {'input_ids': []}
         all_completions = {'input_ids': []}
@@ -346,7 +345,7 @@ class ContextEncoderMixin:
                 all_contexts[name] = []
                 all_completions[name] = []
         
-        context_completion_map = [] # a list of context indices, one for each completion
+        context_completion_map = []
 
         for i in range(len(documents['input_ids'])):
             doc = documents['input_ids'][i]
@@ -354,20 +353,13 @@ class ContextEncoderMixin:
             n_seqs_in_doc = len(sequence_end_indices)
 
             if n_seqs_in_doc < 2:
-                continue # Need at least one context and one completion
+                continue
 
-            # --- Determine n_context_seqs based on target_len ---
-            # Find how many sequences we can take without exceeding target_len.
             cumulative_lengths = sequence_end_indices + 1
-            # Number of sequences whose cumulative length is less than the target.
             possible_n_context = (cumulative_lengths < target_len).sum().item()
-
-            # Ensure we have at least 1 sequence for context and 1 for completion.
             n_context_seqs = max(1, possible_n_context)
             n_context_seqs = min(n_context_seqs, n_seqs_in_doc - 1)
-            # ---
 
-            # The context is everything up to the end of the last context sequence
             context_end_idx = sequence_end_indices[n_context_seqs - 1] + 1
             
             context_input_ids = doc[:context_end_idx]
@@ -376,7 +368,6 @@ class ContextEncoderMixin:
                 if tensors_to_split[name] is not None:
                     all_contexts[name].append(documents[name][i][:context_end_idx])
             
-            # The rest are completions
             completion_start_idx = context_end_idx
             for seq_end_idx in sequence_end_indices[n_context_seqs:]:
                 completion_input_ids = doc[completion_start_idx : seq_end_idx + 1]
@@ -386,7 +377,6 @@ class ContextEncoderMixin:
                     if tensors_to_split[name] is not None:
                         all_completions[name].append(documents[name][i][completion_start_idx : seq_end_idx + 1])
 
-                # This completion belongs to the context we just added
                 context_completion_map.append(len(all_contexts['input_ids']) - 1)
                 completion_start_idx = seq_end_idx + 1
 
@@ -398,7 +388,6 @@ class ContextEncoderMixin:
 
 if __name__ == "__main__":
     from transformers import LlamaForCausalLM, LlamaConfig
-    from src.models.llama import ContextEncoderWrappedLlamaModel
     
     vocab_size = 68
     llama_config = LlamaConfig(
@@ -410,18 +399,17 @@ if __name__ == "__main__":
     )
 
     perceiver_config = PerceiverConfig(
-            num_latents=29,            # Number of latent vectors
-            latent_dim=llama_config.hidden_size // 2,      # Size of latent vectors
-            d_model=llama_config.hidden_size,              # input embedding dimension (must match llama model hidden size)
-            d_latents=llama_config.hidden_size,  # output dimension (must match the llama model hidden size)
-            num_self_attends_per_block=6,       # Number of self-attention layers per block
-            num_self_attention_heads=llama_config.num_attention_heads,         # Number of attention heads for self-attention
-            num_cross_attention_heads=llama_config.num_attention_heads,        # Number of attention heads for cross-attention
-            attention_probs_dropout_prob=0.1,   # Dropout probability for attention
-            hidden_dropout_prob=0.1,            # Dropout probability for hidden layers
-            vocab_size=vocab_size               # Size of vocabulary for MSA tokens
+            num_latents=29,
+            latent_dim=llama_config.hidden_size // 2,
+            d_model=llama_config.hidden_size,
+            d_latents=llama_config.hidden_size,
+            num_self_attends_per_block=6,
+            num_self_attention_heads=llama_config.num_attention_heads,
+            num_cross_attention_heads=llama_config.num_attention_heads,
+            attention_probs_dropout_prob=0.1,
+            hidden_dropout_prob=0.1,
+            vocab_size=vocab_size
         )
-
 
     tokenizer = ProFamTokenizer(
         tokenizer_file="data/profam_tokenizer.json",
@@ -434,16 +422,18 @@ if __name__ == "__main__":
         add_final_sep=True,
         add_bos_token=False, # This is handled manually by the packing logic
         add_document_token=True,
-        mask_below_plddt=80,  # > 90 is 'very high' confidence in af browser
+        mask_below_plddt=80,
         max_res_pos_in_seq=1024,
         embed_residue_index=True, 
-
     )
 
-
-    context_encoder = PerceiverContextEncoder(perceiver_config)
+    context_encoder = PerceiverContextEncoder(
+        perceiver_config,
+        embedding_dim=llama_config.hidden_size,
+        max_res_pos_in_seq=tokenizer.max_res_pos_in_seq
+    )
     
-    model = ContextEncoderWrappedLlamaModel(
+    model = ContextEncoderLlamaModel(
         config=llama_config,
         token_embedder="model.embed_tokens",
         embedding_dim=llama_config.hidden_size,
@@ -451,29 +441,20 @@ if __name__ == "__main__":
         context_encoder=context_encoder,
     )
 
-    # --- Create a dummy packed batch ---
-    # This simulates a packed batch from the dataloader.
-    # It contains multiple documents, each starting with bos_token_id
-    # and sequences separated by sep_token_id.
-    
     bos = tokenizer.bos_token_id
     sep = tokenizer.sep_token_id
     
-    # Document 1: 2 sequences
     doc1_seq1 = torch.randint(10, 50, (20,))
     doc1_seq2 = torch.randint(10, 50, (30,))
     doc1 = torch.cat([torch.tensor([bos]), doc1_seq1, torch.tensor([sep]), doc1_seq2, torch.tensor([sep])])
 
-    # Document 2: 3 sequences
     doc2_seq1 = torch.randint(10, 50, (15,))
     doc2_seq2 = torch.randint(10, 50, (25,))
     doc2_seq3 = torch.randint(10, 50, (35,))
     doc2 = torch.cat([torch.tensor([bos]), doc2_seq1, torch.tensor([sep]), doc2_seq2, torch.tensor([sep]), doc2_seq3, torch.tensor([sep])])
 
-    # Pack documents into a single tensor for the batch
-    packed_input_ids = torch.cat([doc1, doc2]).unsqueeze(0) # shape (1, seq_len)
+    packed_input_ids = torch.cat([doc1, doc2]).unsqueeze(0)
     
-    # Create dummy residue_index
     packed_residue_index = torch.arange(packed_input_ids.shape[1]).unsqueeze(0) % 1024
 
     batch = {
@@ -482,3 +463,4 @@ if __name__ == "__main__":
     }
     outputs = model(**batch)
     print("Test successful. Output loss:", outputs.loss)
+

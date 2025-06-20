@@ -5,18 +5,13 @@ from transformers import LlamaConfig, LlamaForCausalLM, PreTrainedTokenizerFast,
 
 from src.models.base import BaseFamilyLitModule
 from src.models.wrapper import WrappedHFModelWithPositionEmbeddingsMixin
-from src.models.context_encoder import ContextEncoderMixin, PerceiverContextEncoder
+from src.models.context_encoder import ContextEncoderLlamaModel, PerceiverContextEncoder
 
 class WrappedLlamaForCausalLM(
     WrappedHFModelWithPositionEmbeddingsMixin, LlamaForCausalLM
 ):
     pass
 
-
-class ContextEncoderWrappedLlamaModel(
-    ContextEncoderMixin, LlamaForCausalLM
-):
-    pass
 
 class LlamaLitModule(BaseFamilyLitModule):
     def __init__(
@@ -51,7 +46,7 @@ class LlamaLitModule(BaseFamilyLitModule):
         We use a weight decay of 0.1 and gradient clipping of 1.0.
         """
         if context_encoder is not None:
-            model = ContextEncoderWrappedLlamaModel(
+            model = ContextEncoderLlamaModel(
                 config=config,
                 token_embedder="model.embed_tokens",
                 embedding_dim=config.hidden_size,
