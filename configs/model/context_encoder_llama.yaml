@@ -1,0 +1,36 @@
+# designed to be comparable in param count to IF models like MPNN
+_target_: src.models.llama.LlamaLitModule
+scheduler_name: "constant_with_warmup"
+num_warmup_steps: 1000
+lr: 1e-3
+embed_coords: false
+embed_sequence_index: false
+embed_residue_index: false
+use_kv_cache_for_scoring: true
+max_seq_pos_in_doc: 1024
+max_res_pos_in_seq: 4096
+pass_res_pos_in_doc_as_position_ids: true
+optimizer: adamw
+config:
+  _target_: transformers.LlamaConfig
+  vocab_size: ${constants.vocab_size}
+  hidden_size: 1024
+  intermediate_size: 4096
+  num_attention_heads: 16
+  num_hidden_layers: 12
+  rope_theta: 250000  # n.b. llama 3 uses 500,000 for 8192 tokens
+  max_position_embeddings: 2048  # used in llama rope implementation
+  scoring_max_tokens: 10240
+  attn_implementation: flash_attention_2  # eager/flash_attention_2/sdpa
+context_encoder:
+  _target_: src.models.context_encoder.PerceiverContextEncoder
+  config:
+    _target_: transformers.PerceiverConfig
+    num_latents: 128
+    d_model: ${model.config.hidden_size}  # must be same as model.config.hidden_size
+    d_latents: ${model.config.hidden_size}  # must be same as model.config.hidden_size
+    num_blocks: 1 # default is 1 (num blocks defines layers with shared weights, num_self_attends_per_block is more like layers)
+    num_self_attends_per_block: ${model.config.num_hidden_layers} # default is 26
+    num_self_attention_heads: 8 # default is 8
+    num_cross_attention_heads: 8 # default is 8
+    
