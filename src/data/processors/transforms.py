@@ -984,3 +984,14 @@ def seq_is_random_res_pos(
         residue_positions.append(random_indices)
         new_sequences.append("A" + "".join([AAs[i] for i in random_indices[:-1]]))
     return proteins.clone(sequences=new_sequences, residue_positions=residue_positions)
+
+
+def truncate_chains(
+    proteins: ProteinDocument,
+    max_chain_length: int,
+    **kwargs,
+) -> ProteinDocument:
+    """Truncate each protein chain in the document to at most max_chain_length residues before interleaving."""
+    # Build a slice for each chain, keeping at most max_chain_length residues
+    slices = [slice(0, max_chain_length) for _ in proteins.sequences]
+    return proteins.slice_arrays(slices)

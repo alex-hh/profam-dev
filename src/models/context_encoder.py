@@ -86,7 +86,8 @@ class ContextEncoderMixin:
         max_seq_pos_in_doc: int = 1024,
         ignore_index: int = -100,
         max_context_length_proportion: float = 0.7,
-        abs_max_context_tokens: int = 128_000,
+        abs_max_context_tokens: int = 256_000,
+        max_tokens_in_batch: int = 96_000,
     ):
         super().__init__(config)
         self.tokenizer = tokenizer
@@ -111,6 +112,9 @@ class ContextEncoderMixin:
         self.pass_res_pos_in_doc_as_position_ids = pass_res_pos_in_doc_as_position_ids
         self.ignore_index = ignore_index
         self.max_context_length_proportion = max_context_length_proportion
+        self.abs_max_context_tokens = abs_max_context_tokens
+        self.max_tokens_in_batch = max_tokens_in_batch
+        
         assert (
             sum(
                 [
@@ -156,12 +160,11 @@ class ContextEncoderMixin:
         labels: Optional[torch.LongTensor] = None,
         **kwargs,  
     ):
-        # 1. Reformat the packed batch into contexts and completions
-        padded_contexts, padded_completions, context_completion_map = self.reformat_inputs_for_context_encoding(input_ids)
+        # 1. Reformat the packed batch into lists of contexts and completions
+        all_contexts, all_completions, context_completion_map = self.reformat_inputs_for_context_encoding(input_ids)
 
-        if padded_contexts is None:
+        if not all_completions:
             # Handle case where no valid context/completion pairs are found
-            # Return a dummy output with zero loss
             class DummyOutput(ModelOutput):
                 def __init__(self, loss, logits, input_ids):
                     self.loss = loss
@@ -173,7 +176,29 @@ class ContextEncoderMixin:
                 input_ids=torch.empty((1,0), dtype=torch.long, device=input_ids.device)
             )
 
-        # 2. Embed all contexts and completions
+        # 2. Enforce max_tokens_in_batch by truncating if necessary
+        n_completions = len(all_completions)
+        padded_completion_len = max(len(c) for c in all_completions)
+        context_len = self.context_encoder.config.num_latents
+        final_seq_len = context_len + padded_completion_len
+        total_tokens = n_completions * final_seq_len
+        
+        if total_tokens > self.max_tokens_in_batch:
+            new_n_completions = max(1, self.max_tokens_in_batch // final_seq_len)
+            indices = torch.randperm(n_completions)[:new_n_completions].tolist()
+            all_completions = [all_completions[i] for i in indices]
+            context_completion_map = [context_completion_map[i] for i in indices]
+
+        # 3. Filter contexts to only those needed and create final padded tensors
+        context_completion_map_tensor = torch.tensor(context_completion_map, dtype=torch.long, device=input_ids.device)
+        used_context_indices, remap_indices = torch.unique(context_completion_map_tensor, return_inverse=True)
+
+        final_contexts_list = [all_contexts[i] for i in used_context_indices.tolist()]
+        
+        padded_contexts = basic_batch_collator(final_contexts_list, self.tokenizer.pad_token_id)
+        padded_completions = basic_batch_collator(all_completions, self.tokenizer.pad_token_id)
+        
+        # 4. Embed all contexts and completions
         context_embeddings = self.token_embedder(padded_contexts)
         completion_embeddings = self.token_embedder(padded_completions)
         
@@ -181,21 +206,17 @@ class ContextEncoderMixin:
             context_embeddings = context_embeddings.to(self.dtype)
             completion_embeddings = completion_embeddings.to(self.dtype)
 
-        # 3. Encode all contexts with the Perceiver
-        encoded_contexts = self.context_encoder(context_embeddings) # (n_contexts, n_latents, hidden_dim)
+        # 5. Encode all contexts with the Perceiver
+        encoded_contexts = self.context_encoder(context_embeddings) # (n_used_contexts, n_latents, hidden_dim)
 
-        # 4. Prepare the final batch for the Llama model
-        # We need to pair each completion with its corresponding encoded context.
-        # encoded_contexts shape: (num_contexts, context_len, hidden_size)
-        # context_completion_map: (total_num_completions) -> context_idx
-        # We use the map to select the correct context for each completion.
-        selected_context_embeddings = encoded_contexts[context_completion_map] # (n_completions, n_latents, hidden_dim)
+        # 6. Prepare the final batch for the Llama model
+        # Select the correct encoded context for each completion using the remapped indices
+        selected_context_embeddings = encoded_contexts[remap_indices] # (n_completions, n_latents, hidden_dim)
 
-        # 5. Concatenate context and completion embeddings
-        # final_embeddings shape: (total_num_completions, context_len + completion_len, hidden_size)
+        # 7. Concatenate context and completion embeddings
         final_embeddings = torch.cat([selected_context_embeddings, completion_embeddings], dim=1)
         
-        # 6. Create labels, masking out the context part
+        # 8. Create labels, masking out the context part
         completion_labels = padded_completions.clone()
         completion_labels[completion_labels == self.tokenizer.pad_token_id] = self.ignore_index
         
@@ -209,7 +230,7 @@ class ContextEncoderMixin:
         
         final_labels = torch.cat([context_labels, completion_labels], dim=1)
 
-        # 7. A single forward pass through the base Llama model
+        # 9. A single forward pass through the base Llama model
         outputs = super().forward(
             input_ids=None,
             attention_mask=None, # Causal mask is applied by default in Llama
@@ -235,9 +256,9 @@ class ContextEncoderMixin:
         to be as close to this target length as possible.
 
         Returns:
-            - A tensor of padded context sequences.
-            - A tensor of padded completion sequences.
-            - A mapping from each completion to its original context index.
+            - A list of unpadded context sequence tensors.
+            - A list of unpadded completion sequence tensors.
+            - A list mapping each completion to its original context index.
         """
         if input_ids.shape[0] != 1:
             # This logic is designed for a single packed sequence.
@@ -302,19 +323,9 @@ class ContextEncoderMixin:
                 completion_start_idx = seq_end_idx + 1
 
         if not all_completions:
-             return None, None, None # No valid context/completion pairs found
+             return [], [], [] # No valid context/completion pairs found
 
-        # Pad contexts and completions
-        padded_contexts = basic_batch_collator(all_contexts, self.tokenizer.pad_token_id)
-        padded_completions = basic_batch_collator(all_completions, self.tokenizer.pad_token_id)
-        
-        # Move to the same device as input_ids
-        device = input_ids.device
-        padded_contexts = padded_contexts.to(device)
-        padded_completions = padded_completions.to(device)
-        context_completion_map = torch.tensor(context_completion_map, dtype=torch.long, device=device)
-
-        return padded_contexts, padded_completions, context_completion_map
+        return all_contexts, all_completions, context_completion_map
 
 
 if __name__ == "__main__":
