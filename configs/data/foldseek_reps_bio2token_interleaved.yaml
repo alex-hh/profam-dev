@@ -45,7 +45,7 @@ dataset_builders:
 
     cfg:
       _target_: src.data.builders.HFProteinDatasetConfig
-      data_path_pattern: foldseek/foldseek_reps_single/train_test_split_v2/val/bio2token_parquets/*.parquet
+      data_path_pattern: /SAN/orengolab/cath_plm/ProFam/data/foldseek/foldseek_reps_single/train_test_split_v2/val/bio2token_parquets/*.parquet
       holdout_data_files: null
       holdout_identifiers: null
       identifier_col: fam_id
