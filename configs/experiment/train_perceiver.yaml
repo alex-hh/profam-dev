@@ -10,18 +10,19 @@ defaults:
   - _self_
 
 experiment_group: "debug"
-tags: ["debug", "${experiment_group}"]
+tags: ["perceiver_fs100_251m", "${experiment_group}"]
 
 seed: 12345
 
 trainer:
   devices: auto
   check_val_every_n_epoch: 1
-  target_tokens_per_batch: 256000
+  target_tokens_per_batch: null
   tokens_per_document: 30000
   min_epochs: 1000
   max_epochs: 100000
   val_check_interval: 3000
+  accumulate_grad_batches: 2
 
 logger:
   wandb:
@@ -49,7 +50,7 @@ data:
       _target_: src.data.builders.SequenceDocumentIterableDataset
       name: foldseek_s100_train
       cfg:
-        data_path_pattern: foldseek/foldseek_s100_raw/train_test_split_v2/train/*.parquet
+        data_path_pattern: foldseek/foldseek_s100_raw/train_test_split_v2/train_filtered/*.parquet
     foldseek_s100_val:
       _target_: src.data.builders.SequenceDocumentMapDataset
       name: foldseek_s100_val
