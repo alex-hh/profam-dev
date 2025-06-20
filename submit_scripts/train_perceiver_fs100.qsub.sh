@@ -4,10 +4,10 @@
 
 #$ -l tmem=127G
 #$ -l gpu=true
-#$ -l gpu_type=a100_80
+#$ -l gpu_type=(a40|a10|a100|a100_80)
 #$ -l h_rt=95:55:30
 #$ -S /bin/bash
-#$ -N percyFS100
+#$ -N 2percyFS100
 #$ -P cath
 #$ -o /SAN/orengolab/cath_plm/ProFam/qsub_logs/
 #$ -wd /SAN/orengolab/cath_plm/ProFam/profam
