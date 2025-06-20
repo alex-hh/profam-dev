@@ -69,4 +69,4 @@ data:
   feature_names: ${constants.sequence_features}
   val_dataset_batch_sizes:
     foldseek_s100_val: 1
-  pack_to_max_tokens: 20_000
+  pack_to_max_tokens: 40_000
