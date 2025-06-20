@@ -85,7 +85,8 @@ class ContextEncoderMixin:
         pass_res_pos_in_doc_as_position_ids: bool = False,
         max_seq_pos_in_doc: int = 1024,
         ignore_index: int = -100,
-        context_length_proportion: float = 0.7,
+        max_context_length_proportion: float = 0.7,
+        abs_max_context_tokens: int = 128_000,
     ):
         super().__init__(config)
         self.tokenizer = tokenizer
@@ -109,7 +110,7 @@ class ContextEncoderMixin:
         self.pass_res_pos_in_seq_as_position_ids = pass_res_pos_in_seq_as_position_ids
         self.pass_res_pos_in_doc_as_position_ids = pass_res_pos_in_doc_as_position_ids
         self.ignore_index = ignore_index
-        self.context_length_proportion = context_length_proportion
+        self.max_context_length_proportion = max_context_length_proportion
         assert (
             sum(
                 [
@@ -260,7 +261,7 @@ class ContextEncoderMixin:
 
         # --- Adaptive Context Length Selection ---
         max_doc_len = max(len(d) for d in documents)
-        max_target_len = int(max_doc_len * self.context_length_proportion)
+        max_target_len = min(int(max_doc_len * self.max_context_length_proportion), self.abs_max_context_tokens)
         target_len = random.randint(0, max_target_len)
         # ---
 
