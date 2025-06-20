@@ -87,7 +87,7 @@ class ContextEncoderMixin:
         ignore_index: int = -100,
         max_context_length_proportion: float = 0.7,
         abs_max_context_tokens: int = 256_000,
-        max_tokens_in_batch: int = 96_000,
+        max_tokens_in_batch: int = 52_000,
     ):
         super().__init__(config)
         self.tokenizer = tokenizer
