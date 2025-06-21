@@ -7,7 +7,7 @@
 #$ -l gpu_type=(a40|a10|a100|a100_80)
 #$ -l h_rt=95:55:30
 #$ -S /bin/bash
-#$ -N 2percyFS100
+#$ -N percy4FS100
 #$ -P cath
 #$ -o /SAN/orengolab/cath_plm/ProFam/qsub_logs/
 #$ -wd /SAN/orengolab/cath_plm/ProFam/profam
