@@ -9,8 +9,8 @@ defaults:
   - override /logger: wandb
   - _self_
 
-experiment_group: "debug"
-tags: ["perceiver_fs100_251m", "${experiment_group}"]
+experiment_group: "debug_perceiver_288m"
+tags: ["perceiver_fs100_288m", "${experiment_group}", "acc4", "defaultAttn"]
 
 seed: 12345
 
@@ -22,7 +22,7 @@ trainer:
   min_epochs: 1000
   max_epochs: 100000
   val_check_interval: 3000
-  accumulate_grad_batches: 2
+  accumulate_grad_batches: 4
 
 logger:
   wandb:
@@ -39,9 +39,11 @@ model:
   scheduler_name: "constant_with_warmup"
   num_warmup_steps: 1000
   num_training_steps: 9000000000
-  lr: 1e-3
+  lr: 2e-4
   embed_sequence_index: false
   embed_residue_index: true
+  config:
+    attn_implementation: null
 
 data:
   dataset_builders:
