@@ -89,7 +89,7 @@ class ContextEncoderLlamaModel(LlamaForCausalLM):
         ignore_index: int = -100,
         max_context_length_proportion: float = 0.7,
         abs_max_context_tokens: int = 256_000,
-        max_tokens_in_batch: int = 42_000,
+        max_tokens_in_batch: int = 40_000,
     ):
         # Call the parent constructor FIRST. This is required for all nn.Module subclasses.
         # It initializes the base Llama model and its weights.
