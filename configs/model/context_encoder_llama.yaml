@@ -9,6 +9,7 @@ embed_residue_index: true
 use_kv_cache_for_scoring: true
 max_seq_pos_in_doc: 1024
 max_res_pos_in_seq: 4096
+scoring_max_tokens: 1_000_000
 pass_res_pos_in_doc_as_position_ids: true
 optimizer: adamw
 config:
@@ -20,7 +21,6 @@ config:
   num_hidden_layers: 12
   rope_theta: 250000  # n.b. llama 3 uses 500,000 for 8192 tokens
   max_position_embeddings: 2048  # used in llama rope implementation
-  scoring_max_tokens: 10240
   attn_implementation: flash_attention_2  # eager/flash_attention_2/sdpa
 context_encoder:
   _target_: src.models.context_encoder.PerceiverContextEncoder

@@ -28,7 +28,7 @@ from transformers.utils import ModelOutput
 from transformers import PerceiverModel, PerceiverConfig
 
 from src.data.tokenizers import ProFamTokenizer
-from src.models.utils import InputAwareDynamicCache
+from src.models.utils import InputAwareDynamicCache, log_likelihood_from_outputs
 from src.utils.utils import nested_getattr
 
 def basic_batch_collator(completion_input_ids, pad_id):
@@ -384,6 +384,110 @@ class ContextEncoderLlamaModel(LlamaForCausalLM):
              return {'contexts': all_contexts, 'completions': all_completions, 'context_completion_map': []}
 
         return {'contexts': all_contexts, 'completions': all_completions, 'context_completion_map': context_completion_map}
+
+    def score_seqs(
+        self,
+        input_ids: torch.LongTensor,
+        completion_ids: torch.LongTensor,
+        use_cache: bool = False,
+        batch_size: int = 1,
+        coords: Optional[torch.FloatTensor] = None,
+        input_residue_index: Optional[torch.LongTensor] = None,
+        completion_residue_index: Optional[torch.LongTensor] = None,
+        verbose: bool = False,
+    ):
+        """Compute log-likelihoods of *completion_ids* conditioned on a single *input_ids* context.
+
+        This method is designed for the ProteinGym evaluation setting where:
+          • ``input_ids`` contains **one** packed protein family (batch size = 1).
+          • ``completion_ids`` has shape ``(1, n_completions, L)``.
+
+        The context is first encoded with the Perceiver to obtain a fixed-length set of
+        latent embeddings.  For each completion sequence we concatenate the encoded
+        context with the token embeddings of the completion and run a single forward
+        pass through the base Llama model to obtain the log-likelihood.
+
+        At present key/value caching is **not** supported for this path.  The signature
+        mirrors ``BaseFamilyLitModule.score_seqs`` so that the parent Lightning module
+        can seamlessly delegate to this implementation when it detects that
+        ``self.model`` is an instance of ``ContextEncoderLlamaModel``.
+        """
+        if use_cache:
+            # KV caching would require careful alignment of rotary embeddings for the
+            # completion tokens w.r.t. the prepended context latents.  This can be
+            # added later – for now we fall back to a no-cache implementation.
+            raise NotImplementedError("KV-cache scoring is not yet supported for ContextEncoderLlamaModel.")
+
+        # -------- Argument validation --------
+        assert (
+            input_ids.shape[0] == 1
+        ), "Only batch size 1 is supported when scoring with the context encoder"
+        assert (
+            input_ids.ndim == 2 and completion_ids.ndim == 3 and completion_ids.shape[0] == 1
+        ), f"Unexpected shapes: input_ids {input_ids.shape}, completion_ids {completion_ids.shape}"
+
+        device = input_ids.device
+        n_completions, completion_len = completion_ids.shape[1], completion_ids.shape[2]
+
+        # -------- Encode context once --------
+        context_embeddings = self.prepare_embeddings(input_ids)
+        encoded_context = self.context_encoder(
+            context_embeddings,
+            input_residue_index if input_residue_index is not None else None,
+        )  # (1, n_latents, hidden)
+        encoded_context = encoded_context.squeeze(0)  # (n_latents, hidden)
+        context_len = encoded_context.shape[0]
+
+        # We'll accumulate log-likelihoods for each completion
+        all_lls = []
+
+        # Remove the leading batch dimension for easier slicing: (n_completions, L)
+        flat_completions = completion_ids.squeeze(0)
+
+        for batch_start in range(0, n_completions, batch_size):
+            batch_end = min(batch_start + batch_size, n_completions)
+            this_completion_ids = flat_completions[batch_start:batch_end].to(device)  # (b, L)
+
+            # Token embeddings for the completion sequences
+            completion_embeds = self.token_embedder(this_completion_ids)
+
+            # Repeat encoded context for this mini-batch
+            this_context_embeds = encoded_context.unsqueeze(0).expand(
+                this_completion_ids.size(0), -1, -1
+            )  # (b, n_latents, hidden)
+
+            # Concatenate context + completion
+            final_embeddings = torch.cat([this_context_embeds, completion_embeds], dim=1)
+
+            # -------- Build labels --------
+            completion_labels = this_completion_ids.clone()
+            completion_labels[
+                completion_labels == self.tokenizer.pad_token_id
+            ] = self.ignore_index
+
+            context_labels = torch.full(
+                (this_completion_ids.size(0), context_len),
+                self.ignore_index,
+                dtype=torch.long,
+                device=device,
+            )
+            labels = torch.cat([context_labels, completion_labels], dim=1)
+
+            # -------- Forward pass through the base Llama --------
+            outputs = super(ContextEncoderLlamaModel, self).forward(
+                input_ids=None,
+                inputs_embeds=final_embeddings,
+                labels=labels,
+                use_cache=False,
+            )
+
+            # -------- Compute log likelihood --------
+            log_likelihood = log_likelihood_from_outputs(
+                outputs, labels, start_ix=context_len
+            )  # (b, L)
+            all_lls.append(log_likelihood.mean(-1).detach().cpu())
+
+        return torch.cat(all_lls).float().numpy()
 
 
 if __name__ == "__main__":

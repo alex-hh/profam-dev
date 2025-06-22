@@ -59,6 +59,23 @@ data:
       cfg:
         data_path_pattern: foldseek/foldseek_s100_raw/train_test_split_v2/val/*.parquet
 
+    proteingym:
+      _target_: src.data.builders.proteingym.ProteinGymDataset
+      name: proteingym
+      dms_ids: ${constants.gym_val_assay_list}
+      seed: 42
+      max_mutated_sequences: null
+      mutant_bos_token: sep
+      keep_gaps: false
+      use_filtered_msa: true
+      extra_tokens_per_document: 2
+      use_msa_pos: false
+      num_proc: null
+      max_tokens_per_example: 7500
+      max_context_seqs: null
+      keep_wt: false
+      drop_wt: true
+
 
   _target_: src.data.datamodule.ProteinDataMixture
   total_num_train_samples: 2_000_000
@@ -71,4 +88,5 @@ data:
   feature_names: ${constants.sequence_features}
   val_dataset_batch_sizes:
     foldseek_s100_val: 1
+    proteingym: 1
   pack_to_max_tokens: 40_000

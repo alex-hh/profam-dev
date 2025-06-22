@@ -716,6 +716,24 @@ class BaseFamilyLitModule(BaseLitModule):
         input_residue_index: Optional[torch.LongTensor] = None,
         completion_residue_index: Optional[torch.LongTensor] = None,
     ):
+        # If the underlying model implements its own scoring routine (e.g. the
+        # ContextEncoderLlamaModel), delegate the call.  This preserves backwards
+        # compatibility for all existing models while allowing specialised
+        # architectures to define custom scoring behaviour.
+        from src.models.context_encoder import ContextEncoderLlamaModel  # local import to avoid circular deps
+
+        if isinstance(self.model, ContextEncoderLlamaModel):
+            return self.model.score_seqs(
+                input_ids=input_ids,
+                completion_ids=completion_ids,
+                use_cache=False,  # KV-cache path not supported yet for context encoder
+                batch_size=self.scoring_max_tokens // (
+                    self.model.context_encoder.config.num_latents + input_ids.shape[-1]
+                ),
+                coords=coords,
+                input_residue_index=input_residue_index,
+                completion_residue_index=completion_residue_index,
+            )
         assert (
             input_ids.shape[0] == 1
         ), "Only batch size 1 is supported for mutant scoring; batch dim must be present"
