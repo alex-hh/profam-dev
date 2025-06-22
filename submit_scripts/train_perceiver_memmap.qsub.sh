@@ -23,6 +23,8 @@ cd $ROOT_DIR
 export WANDB__SERVICE_WAIT=900
 export PYTHONPATH=$PYTHONPATH:$ROOT_DIR
 export CUDA_LAUNCH_BLOCKING=1
+ulimit -Sn 8192      # soft limit  (current session)
+ulimit -Hn 8192      # hard limit  – may require root / sched_config
 python ${ROOT_DIR}/src/train.py \
 experiment=train_perceiver_memmap
 date
