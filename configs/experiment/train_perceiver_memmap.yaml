@@ -108,7 +108,7 @@ data:
           drop_first_protein: false
           keep_first_protein: false
           allow_unk: false
-          max_tokens_per_example: 16384
+          max_tokens_per_example: 14000
           shuffle_proteins_in_document: true
           padding: "do_not_pad"
           keep_gaps: false
@@ -236,4 +236,4 @@ data:
     foldseek_s50_val: 1
     funfams_s50_val: 1
     proteingym: 1
-  pack_to_max_tokens: 80_000
+  pack_to_max_tokens: 60_000
