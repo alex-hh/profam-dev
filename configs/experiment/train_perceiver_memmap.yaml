@@ -72,27 +72,27 @@ data:
             _partial_: true
             fill_value: 0.0
     
-    foldseek_s100_train:
-      _target_: src.data.builders.family_text_memmap_datasets.ProteinFamilyMemmapDatasetBuilder
-      name: foldseek_s100_train
-      dataset_root: ${paths.data_dir}/foldseek/foldseek_s100_raw_text/train_test_split_v2/train_filtered
-      tokenizer: ${tokenizer}
-      seed: ${seed}
-      preprocessor:
-        _target_: src.data.processors.ProteinDocumentPreprocessor
-        cfg:
-          _target_: src.data.processors.PreprocessingConfig
-          document_token: "[RAW]"
-          drop_first_protein: false
-          keep_first_protein: false
-          allow_unk: false
-          max_tokens_per_example: 16384
-          shuffle_proteins_in_document: true
-          padding: "do_not_pad"
-        transform_fns:
-          - _target_: src.data.processors.transforms.replace_nans_in_coords
-            _partial_: true
-            fill_value: 0.0
+    # foldseek_s100_train:
+    #   _target_: src.data.builders.family_text_memmap_datasets.ProteinFamilyMemmapDatasetBuilder
+    #   name: foldseek_s100_train
+    #   dataset_root: ${paths.data_dir}/foldseek/foldseek_s100_raw_text/train_test_split_v2/train_filtered
+    #   tokenizer: ${tokenizer}
+    #   seed: ${seed}
+    #   preprocessor:
+    #     _target_: src.data.processors.ProteinDocumentPreprocessor
+    #     cfg:
+    #       _target_: src.data.processors.PreprocessingConfig
+    #       document_token: "[RAW]"
+    #       drop_first_protein: false
+    #       keep_first_protein: false
+    #       allow_unk: false
+    #       max_tokens_per_example: 16384
+    #       shuffle_proteins_in_document: true
+    #       padding: "do_not_pad"
+    #     transform_fns:
+    #       - _target_: src.data.processors.transforms.replace_nans_in_coords
+    #         _partial_: true
+    #         fill_value: 0.0
     
     funfams_s50_train:
       _target_: src.data.builders.family_text_memmap_datasets.ProteinFamilyMemmapDatasetBuilder
@@ -225,7 +225,7 @@ data:
     foldseek_s50_train: 1
     funfams_s100_train: 0.05
     funfams_s50_train: 0.05
-    foldseek_s100_train: 0.5
+    # foldseek_s100_train: 0.5
   batch_size: 1
   data_dir: ${paths.data_dir}
   num_workers: 24
