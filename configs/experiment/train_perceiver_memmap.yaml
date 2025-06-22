@@ -9,7 +9,11 @@ defaults:
   - _self_
 
 experiment_group: "debug_perceiver_288m"
-tags: ["perceiver_fs100_288m", "${experiment_group}", "acc4", "defaultAttn"]
+tags:
+  - "${experiment_group}"
+  - "lr${model.lr}" 
+  - "acc${trainer.accumulate_grad_batches}"
+  - "pack${data.pack_to_max_tokens}"
 
 seed: 12345
 
