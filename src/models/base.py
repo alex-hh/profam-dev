@@ -74,7 +74,7 @@ class BaseLitModule(LightningModule):
         optimizer: str = "adamw",
         override_optimizer_on_load: bool = False,  # if True overwrite lr params from checkpoint w config params
         ignore_index: int = -100,
-        proteingym_csv_save_path: Optional[str] = "proteingym_results.csv",
+        proteingym_csv_save_path: Optional[str] = None,
     ) -> None:
         super().__init__()
         self.model = model
