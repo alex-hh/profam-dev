@@ -46,7 +46,7 @@ class PerceiverContextEncoder(nn.Module):
     """
     Perceiver model that encodes a packed set of protein **context** tokens.
 
-    This encoder supports two kinds of learned position-aware embeddings that
+    This encoder supports two kinds of learned position-aware embeddings thatlt
     are added *before* the Perceiver blocks:
 
       • **Residue index** – position of the residue within its protein sequence.
@@ -64,12 +64,13 @@ class PerceiverContextEncoder(nn.Module):
         *,
         embed_sequence_index: bool = False,
         max_seq_pos_in_doc: int = 1024,
+        max_tokens_in_batch: int = 20_000,
     ):
         super().__init__()
 
         self.config = config
         self.embed_sequence_index = embed_sequence_index
-
+        self.max_tokens_in_batch = max_tokens_in_batch
         self.encoder = PerceiverModel(config)
         self.residue_index_embedding = nn.Embedding(
             max_res_pos_in_seq, embedding_dim
@@ -145,7 +146,7 @@ class ContextEncoderLlamaModel(LlamaForCausalLM):
         ignore_index: int = -100,
         max_context_length_proportion: float = 0.7,
         abs_max_context_tokens: int = 128_000,
-        max_tokens_in_batch: int = 30_000,
+        max_tokens_in_batch: int = 20_000,
     ):
         # Call the parent constructor FIRST. This is required for all nn.Module subclasses.
         # It initializes the base Llama model and its weights.
@@ -228,9 +229,6 @@ class ContextEncoderLlamaModel(LlamaForCausalLM):
         if self.embed_coords and coords is not None and hasattr(self, "coords_embedding"):
              raise NotImplementedError("Coords embedding not implemented yet")
         
-        if self.embed_sequence_index and sequence_index is not None and hasattr(self, "sequence_index_embedding"):
-             raise NotImplementedError("Sequence Index embedding not implemented yet")
-        
         return base_embeds
 
     def forward(
@@ -301,6 +299,8 @@ class ContextEncoderLlamaModel(LlamaForCausalLM):
              raise NotImplementedError("Coords not implemented yet")
         
         padded_contexts_input_ids = basic_batch_collator(final_contexts_list['input_ids'], self.tokenizer.pad_token_id)
+        context_attention_mask = (padded_contexts_input_ids != self.tokenizer.pad_token_id).long()
+        
         padded_contexts_residue_index = None
         if 'residue_index' in final_contexts_list:
             padded_contexts_residue_index = basic_batch_collator(
@@ -330,6 +330,7 @@ class ContextEncoderLlamaModel(LlamaForCausalLM):
             context_embeddings,
             padded_contexts_residue_index,
             padded_contexts_sequence_index if self.embed_sequence_index else None,
+            attention_mask=context_attention_mask,
         )  # (n_used_contexts, n_latents, hidden)
 
         # 6. Select the encoded context corresponding to each completion using `remap_indices`
@@ -508,6 +509,7 @@ class ContextEncoderLlamaModel(LlamaForCausalLM):
         n_completions, completion_len = completion_ids.shape[1], completion_ids.shape[2]
 
         # -------- Encode context once --------
+        context_attention_mask = (input_ids != self.tokenizer.pad_token_id).long()
         context_embeddings = self.prepare_embeddings(input_ids)
 
         # Compute sequence indices for the context if requested.
@@ -519,6 +521,7 @@ class ContextEncoderLlamaModel(LlamaForCausalLM):
             context_embeddings,
             input_residue_index if input_residue_index is not None else None,
             context_sequence_index if self.embed_sequence_index else None,
+            attention_mask=context_attention_mask,
         )  # (1, n_latents, hidden)
         encoded_context = encoded_context.squeeze(0)  # (n_latents, hidden)
         context_len = encoded_context.shape[0]

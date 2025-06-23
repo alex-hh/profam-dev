@@ -43,7 +43,7 @@ model:
   num_warmup_steps: 1000
   num_training_steps: 9000000000
   lr: 3e-4
-  embed_sequence_index: false
+  embed_sequence_index: true
   embed_residue_index: true
   config:
     attn_implementation: null

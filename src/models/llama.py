@@ -52,6 +52,8 @@ class LlamaLitModule(BaseFamilyLitModule):
                 embedding_dim=config.hidden_size,
                 tokenizer=tokenizer,
                 context_encoder=context_encoder,
+                embed_sequence_index=embed_sequence_index,
+                max_tokens_in_batch=context_encoder.max_tokens_in_batch
             )
         elif (tokenizer.embed_residue_index or embed_coords,):
             # had to remove these as they break testing

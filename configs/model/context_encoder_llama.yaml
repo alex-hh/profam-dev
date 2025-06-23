@@ -26,6 +26,8 @@ context_encoder:
   _target_: src.models.context_encoder.PerceiverContextEncoder
   embedding_dim: ${model.config.hidden_size}
   max_res_pos_in_seq: ${model.max_res_pos_in_seq}
+  embed_sequence_index: ${model.embed_sequence_index}
+  max_tokens_in_batch: 25_000  # after we have embedded context and concatenated with completions 
   config:
     _target_: transformers.PerceiverConfig
     num_latents: 128
