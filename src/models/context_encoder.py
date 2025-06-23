@@ -44,29 +44,85 @@ def basic_batch_collator(completion_input_ids, pad_id):
 
 class PerceiverContextEncoder(nn.Module):
     """
-    Perceiver model that takes embeddings for a variable-length context,
-    maps them down to a fixed number of learned latent vectors using
-    cross-attention, followed by multiple layers of self-attention on
-    the latent vectors.
+    Perceiver model that encodes a packed set of protein **context** tokens.
+
+    This encoder supports two kinds of learned position-aware embeddings that
+    are added *before* the Perceiver blocks:
+
+      • **Residue index** – position of the residue within its protein sequence.
+      • **Sequence index** – index of the protein within the packed context.
+
+    The latter allows the Perceiver to distinguish which residues belong to the
+    same protein.
     """
-    def __init__(self, config: PerceiverConfig, embedding_dim: int, max_res_pos_in_seq: int):
+
+    def __init__(
+        self,
+        config: PerceiverConfig,
+        embedding_dim: int,
+        max_res_pos_in_seq: int,
+        *,
+        embed_sequence_index: bool = False,
+        max_seq_pos_in_doc: int = 1024,
+    ):
         super().__init__()
+
         self.config = config
+        self.embed_sequence_index = embed_sequence_index
+
         self.encoder = PerceiverModel(config)
         self.residue_index_embedding = nn.Embedding(
             max_res_pos_in_seq, embedding_dim
         )
-    
-    def forward(self, context_token_embeddings, context_residue_index, attention_mask=None):
+
+        # Optional sequence-level embeddings so the model can identify which
+        # residues belong to the same protein.
+        if self.embed_sequence_index:
+            self.sequence_index_embedding = nn.Embedding(
+                max_seq_pos_in_doc,
+                embedding_dim,
+            )
+
+    def forward(
+        self,
+        context_token_embeddings: torch.FloatTensor,
+        context_residue_index: Optional[torch.LongTensor] = None,
+        context_sequence_index: Optional[torch.LongTensor] = None,
+        attention_mask: Optional[torch.Tensor] = None,
+    ) -> torch.FloatTensor:
+        """Encode the context tokens.
+
+        Args:
+            context_token_embeddings: Token embeddings `(b, L, d)` extracted from
+                the shared token embedding matrix.
+            context_residue_index: Residue-relative positions `(b, L)`.
+            context_sequence_index: Protein sequence indices `(b, L)`.
+            attention_mask: Optional Perceiver attention mask.
+        Returns:
+            The Perceiver latent representations `(b, num_latents, d)`.
+        """
+
+        if context_residue_index is None:
+            raise ValueError("`context_residue_index` is required for residue position embedding.")
+
         positional_embeds = self.residue_index_embedding(context_residue_index)
         final_embeddings = context_token_embeddings + positional_embeds
-        
+
+        if self.embed_sequence_index:
+            if context_sequence_index is None:
+                raise ValueError(
+                    "`context_sequence_index` must be provided when `embed_sequence_index=True`."
+                )
+            seq_embeds = self.sequence_index_embedding(context_sequence_index)
+            final_embeddings = final_embeddings + seq_embeds
+
         embeddings = self.encoder(
             inputs=final_embeddings,
             attention_mask=attention_mask,
             output_hidden_states=False,
             return_dict=True,
         )
+
         return embeddings["last_hidden_state"]
 
 
@@ -136,8 +192,23 @@ class ContextEncoderLlamaModel(LlamaForCausalLM):
         if not self.tokenizer.embed_residue_index:
              raise ValueError("Residue Index embedding must be enabled in the tokenizer for ContextEncoderLlamaModel.")
         
-        if self.embed_sequence_index:
-            raise NotImplementedError("Sequence Index embedding not implemented yet")
+        # Optional sequence index embeddings for the Perceiver context encoder
+        if self.embed_sequence_index and not hasattr(self.context_encoder, "embed_sequence_index"):
+            raise ValueError("Context encoder does not support `embed_sequence_index`, but it was requested.")
+        if self.embed_sequence_index and not self.context_encoder.embed_sequence_index:
+            # Warn user that the flag wasn't enabled on the context encoder config
+            import warnings
+            warnings.warn(
+                "`embed_sequence_index` is True for ContextEncoderLlamaModel but False for the attached "
+                "PerceiverContextEncoder. The flag on the encoder will be enabled automatically.")
+            self.context_encoder.embed_sequence_index = True
+            # Dynamically create the embedding layer if it does not exist (this happens if encoder was
+            # instantiated with embed_sequence_index=False).
+            if not hasattr(self.context_encoder, "sequence_index_embedding"):
+                self.context_encoder.sequence_index_embedding = nn.Embedding(
+                    self.max_seq_pos_in_doc,
+                    embedding_dim,
+                )
 
         # Finally, get a reference to the token embedder layer from the base model.
         self.token_embedder = nested_getattr(self, self.token_embedder_path)
@@ -232,7 +303,14 @@ class ContextEncoderLlamaModel(LlamaForCausalLM):
         padded_contexts_input_ids = basic_batch_collator(final_contexts_list['input_ids'], self.tokenizer.pad_token_id)
         padded_contexts_residue_index = None
         if 'residue_index' in final_contexts_list:
-            padded_contexts_residue_index = basic_batch_collator(final_contexts_list['residue_index'], 0) # pad with 0
+            padded_contexts_residue_index = basic_batch_collator(
+                final_contexts_list['residue_index'], 0  # pad with 0 for residue indices
+            )
+
+        # Compute sequence indices for each token in the (padded) contexts if requested.
+        padded_contexts_sequence_index = None
+        if self.embed_sequence_index:
+            padded_contexts_sequence_index = self.compute_sequence_index(padded_contexts_input_ids)
 
         padded_completions = basic_batch_collator(all_completions['input_ids'], self.tokenizer.pad_token_id)
         
@@ -247,17 +325,17 @@ class ContextEncoderLlamaModel(LlamaForCausalLM):
             context_embeddings = context_embeddings.to(self.dtype)
             completion_embeddings = completion_embeddings.to(self.dtype)
 
-        # 5. Encode all contexts with the Perceiver
+        # 5. Encode all **unique** contexts with the Perceiver
         encoded_contexts = self.context_encoder(
-            context_embeddings, 
-            padded_contexts_residue_index
-        ) # (n_used_contexts, n_latents, hidden_dim)
+            context_embeddings,
+            padded_contexts_residue_index,
+            padded_contexts_sequence_index if self.embed_sequence_index else None,
+        )  # (n_used_contexts, n_latents, hidden)
 
-        # 6. Prepare the final batch for the Llama model
-        # Select the correct encoded context for each completion using the remapped indices
-        selected_context_embeddings = encoded_contexts[remap_indices] # (n_completions, n_latents, hidden_dim)
+        # 6. Select the encoded context corresponding to each completion using `remap_indices`
+        selected_context_embeddings = encoded_contexts[remap_indices]  # (n_completions, n_latents, hidden)
 
-        # 7. Concatenate context and completion embeddings
+        # 7. Concatenate context and completion embeddings along length dimension
         final_embeddings = torch.cat([selected_context_embeddings, completion_embeddings], dim=1)
         
         # 8. Create labels, masking out the context part
@@ -431,9 +509,16 @@ class ContextEncoderLlamaModel(LlamaForCausalLM):
 
         # -------- Encode context once --------
         context_embeddings = self.prepare_embeddings(input_ids)
+
+        # Compute sequence indices for the context if requested.
+        context_sequence_index = None
+        if self.embed_sequence_index:
+            context_sequence_index = self.compute_sequence_index(input_ids)
+
         encoded_context = self.context_encoder(
             context_embeddings,
             input_residue_index if input_residue_index is not None else None,
+            context_sequence_index if self.embed_sequence_index else None,
         )  # (1, n_latents, hidden)
         encoded_context = encoded_context.squeeze(0)  # (n_latents, hidden)
         context_len = encoded_context.shape[0]
@@ -488,6 +573,48 @@ class ContextEncoderLlamaModel(LlamaForCausalLM):
             all_lls.append(log_likelihood.mean(-1).detach().cpu())
 
         return torch.cat(all_lls).float().numpy()
+
+    # ---------------------------------------------------------------------
+    # Helper utilities
+    # ---------------------------------------------------------------------
+
+    def compute_sequence_index(self, input_ids: torch.LongTensor, start_sequence_index: int = 0):
+        """Compute the protein sequence index for each token.
+
+        The sequence index is incremented whenever the previous *token* is a
+        sequence separator (`tokenizer.sep_token_id`).  For example, if the
+        packed token sequence is "BOS AAA SEP BBB SEP", then the returned
+        indices are `[0, 0, 0, 1, 1, 1]` (ignoring BOS here for clarity).
+
+        This function is a minimal re-implementation of the helper in
+        `wrapper.WrappedHFModelWithPositionEmbeddingsMixin` so that the context
+        encoder can be used without depending on that mix-in.
+        """
+
+        # Shape: (b, L)
+        assert input_ids.ndim == 2, input_ids.shape
+
+        # Identify separator tokens in the *current* position so that the index
+        # of the *next* residue is incremented.
+        sep_mask = (input_ids == self.tokenizer.sep_token_id).float()
+
+        # Cumulative sum over the sequence length dimension.
+        cumsum = torch.cumsum(sep_mask, dim=-1).long()
+
+        # Shift right by one so that the separator token itself keeps the index
+        # of the preceding protein (this matches the behaviour in `wrapper.py`).
+        sequence_index = torch.cat(
+            (
+                torch.full_like(input_ids[..., :1], 0),
+                cumsum[..., :-1],
+            ),
+            dim=-1,
+        )
+
+        if start_sequence_index != 0:
+            sequence_index = sequence_index + start_sequence_index
+
+        return sequence_index
 
 
 if __name__ == "__main__":
