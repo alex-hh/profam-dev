@@ -145,7 +145,11 @@ def process_parquet(
         output_path = out_dir / parquet_path.name
 
     pq.write_table(pa.Table.from_pandas(df), output_path)
-    print(f"Saved updated parquet → {output_path.relative_to(Path.cwd())}")
+    try:
+        rel = output_path.relative_to(Path.cwd())
+    except ValueError:
+        rel = output_path
+    print(f"Saved updated parquet → {rel}")
 
     stats["parquet"] = parquet_path.name
     return str(output_path), stats
