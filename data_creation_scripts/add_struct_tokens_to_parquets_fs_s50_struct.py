@@ -74,7 +74,7 @@ def _add_tokens_to_dataframe(df: pd.DataFrame, json_data: Dict[str, List[int]]) 
             tokens = json_data.get(acc)
             if tokens is not None and len(tokens) == seq_len * 4:
                 # Reshape into (L, 4)
-                arr = np.frombuffer(bytearray(tokens), dtype=np.uint16).reshape(seq_len, 4)
+                arr = np.array(tokens, dtype=np.uint16).reshape(seq_len, 4)
                 row_n.append(arr[:, 0])
                 row_ca.append(arr[:, 1])
                 row_c.append(arr[:, 2])
