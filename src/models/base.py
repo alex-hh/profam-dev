@@ -287,6 +287,27 @@ class BaseLitModule(LightningModule):
                 "last_sequence"
             )
 
+        # ------------------------------------------------------------------
+        # Additional logging for structure token embeddings / inputs
+        # ------------------------------------------------------------------
+        # 1) Monitor the norm of the struct_token_idx_embedding weights (if present)
+        if hasattr(self.model, "struct_token_idx_embedding") and isinstance(
+            self.model.struct_token_idx_embedding, nn.Embedding
+        ):
+            # Using .detach() avoids issues with autograd/graph retention.
+            struct_tok_emb_norm = (
+                self.model.struct_token_idx_embedding.weight.detach().norm().item()
+            )
+            global_metrics["struct_token_emb_norm"] = struct_tok_emb_norm
+
+        # 2) Log proportion of tokens whose numerical_structure_tokens are not all zero
+        if "numerical_structure_tokens" in batch:
+            struct_tokens = batch["numerical_structure_tokens"]
+            non_zero_mask = (struct_tokens != self.tokenizer.pad_token_id).any(dim=-1)
+            non_zero_frac = non_zero_mask.float().mean().item()
+            global_metrics["structure_tokens_nonzero_frac"] = non_zero_frac
+        # ------------------------------------------------------------------
+
         if log_global:
             self.log_dict(
                 {f"{step_name}/{k}": v for k, v in global_metrics.items()},
@@ -376,7 +397,6 @@ class BaseLitModule(LightningModule):
                 reduce_fx=reduce_fx,
                 add_dataloader_idx=add_dataloader_idx,
             )
-
     def training_step(
         self, batch: Dict[str, torch.Tensor], batch_idx: int
     ) -> torch.Tensor:
@@ -1161,3 +1181,4 @@ class BaseFamilyLitModule(BaseLitModule):
         # Commenting out as may cause deadlock in DDP
         # https://github.com/Lightning-AI/pytorch-lightning/issues/19604
         log.info("Train epoch end %s", datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
+
