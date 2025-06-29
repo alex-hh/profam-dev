@@ -1,13 +1,13 @@
 #!/bin/bash
 
-#$ -l tmem=3.9G
-#$ -l h_vmem=3.9G
-#$ -l h_rt=23:55:30
+#$ -l tmem=7.9G
+#$ -l h_vmem=7.9G
+#$ -l h_rt=47:55:30
 #$ -S /bin/bash
-#$ -N debugStruct
-#$ -o /SAN/orengolab/cath_plm/ProFam/qsub_logs/
+#$ -N fs50
+#$ -o /SAN/orengolab/cath_plm/ProFam/qsub_logs/add_struct/
 #$ -wd /SAN/orengolab/cath_plm/ProFam/profam
-# -t 1
+#$ -t 1
 #$ -j y
 
 date
@@ -18,5 +18,5 @@ echo "#################### QSUB SCRIPT END  ####################"
 conda activate venvPF
 export ROOT_DIR='/SAN/orengolab/cath_plm/ProFam/profam'
 export PYTHONPATH=$ROOT_DIR:$PYTHONPATH
-python data_creation_scripts/add_struct_tokens_to_parquets.py --task_index -1
+python data_creation_scripts/add_struct_tokens_to_parquets_fs_s50_struct.py --task_index $((SGE_TASK_ID - 1)) --num_tasks 200
 date
