@@ -236,7 +236,11 @@ def main() -> None:
     )
     log_path = log_dir / log_name
     pd.DataFrame(logs).to_csv(log_path, index=False)
-    print(f"Log written → {log_path.relative_to(Path.cwd())}")
+    try:
+        log_rel = log_path.relative_to(Path.cwd())
+    except ValueError:
+        log_rel = log_path
+    print(f"Log written → {log_rel}")
 
 
 if __name__ == "__main__":
