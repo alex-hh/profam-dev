@@ -117,21 +117,26 @@ class WrappedHFModelWithPositionEmbeddingsMixin:
                 embedding_dim,
                 bias=False,
             )
+            self._init_weights(self.coords_embedding)
         if self.tokenizer.embed_residue_index:
             self.residue_index_embedding = nn.Embedding(
                 self.tokenizer.max_res_pos_in_seq, embedding_dim
             )
+            self._init_weights(self.residue_index_embedding)
         if self.embed_sequence_index:
             self.sequence_index_embedding = nn.Embedding(
                 self.max_seq_pos_in_doc,
                 embedding_dim,
             )
+            self._init_weights(self.sequence_index_embedding)
         if self.max_struct_token_idx is not None:
             self.struct_token_idx_embedding = nn.Embedding(
                 self.max_struct_token_idx
                 + 1,  # Assuming tokens are 0-indexed up to max_struct_token_idx
                 embedding_dim,
             )
+            self._init_weights(self.struct_token_idx_embedding)
+            
 
     def _prepare_cache_for_generation(
         self,
