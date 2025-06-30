@@ -300,6 +300,15 @@ class BaseLitModule(LightningModule):
             )
             global_metrics["struct_token_emb_norm"] = struct_tok_emb_norm
 
+            # 1b) Monitor the norm of the coords_embedding weights (if present)
+            if hasattr(self.model, "coords_embedding") and isinstance(
+                self.model.coords_embedding, nn.Linear
+            ):
+                coords_emb_norm = (
+                    self.model.coords_embedding.weight.detach().norm().item()
+                )
+                global_metrics["coords_emb_norm"] = coords_emb_norm
+
         # 2) Log proportion of tokens whose numerical_structure_tokens are not all zero
         if "numerical_structure_tokens" in batch:
             struct_tokens = batch["numerical_structure_tokens"]
