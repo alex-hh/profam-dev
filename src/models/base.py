@@ -295,6 +295,7 @@ class BaseLitModule(LightningModule):
                 self.model.struct_token_idx_embedding.weight.detach().norm().item()
             )
             global_metrics["struct_token_emb_norm"] = struct_tok_emb_norm
+            global_metrics["structure_embedding_weight_sum"] = self.model.struct_token_idx_embedding.weight.detach()[0, :5].sum().item()
 
         
         if hasattr(self.model, "coords_embedding") and isinstance(
@@ -304,6 +305,7 @@ class BaseLitModule(LightningModule):
                 self.model.coords_embedding.weight.detach().norm().item()
             )
             global_metrics["coords_emb_norm"] = coords_emb_norm
+            global_metrics["coords_weight_sum"] = self.model.coords_embedding.weight.detach()[0, :5].sum().item()
 
         # 2) Log proportion of tokens whose numerical_structure_tokens are not all zero
         if "numerical_structure_tokens" in batch:
