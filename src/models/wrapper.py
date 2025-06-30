@@ -111,32 +111,48 @@ class WrappedHFModelWithPositionEmbeddingsMixin:
             "Only one of pass_constant_position_ids_for_global_index,"
             "pass_residue_position_ids_in_seq_for_global_index, pass_residue_position_ids_in_doc_for_global_index can be True"
         )
+
+        # ------------------------------------------------------------------
+        # Register any extra learnable embeddings *after* the base Llama model
+        # has been constructed so that they are picked up by PyTorch's module
+        # machinery *and* by Lightning when the optimiser is created.  We use
+        # ``self.add_module`` (same as in ``ContextEncoderLlamaModel``) to make
+        # the registration explicit.
+        # ------------------------------------------------------------------
+
         if self.embed_coords:
-            self.coords_embedding = nn.Linear(
+            coords_emb = nn.Linear(
                 self.num_atoms * 3,
                 embedding_dim,
                 bias=False,
             )
-            self._init_weights(self.coords_embedding)
+            self.add_module("coords_embedding", coords_emb)
+
         if self.tokenizer.embed_residue_index:
-            self.residue_index_embedding = nn.Embedding(
+            res_emb = nn.Embedding(
                 self.tokenizer.max_res_pos_in_seq, embedding_dim
             )
-            self._init_weights(self.residue_index_embedding)
+            self.add_module("residue_index_embedding", res_emb)
+
         if self.embed_sequence_index:
-            self.sequence_index_embedding = nn.Embedding(
+            seq_emb = nn.Embedding(
                 self.max_seq_pos_in_doc,
                 embedding_dim,
             )
-            self._init_weights(self.sequence_index_embedding)
+            self.add_module("sequence_index_embedding", seq_emb)
+
         if self.max_struct_token_idx is not None:
-            self.struct_token_idx_embedding = nn.Embedding(
-                self.max_struct_token_idx
-                + 1,  # Assuming tokens are 0-indexed up to max_struct_token_idx
+            struct_emb = nn.Embedding(
+                self.max_struct_token_idx + 1,
                 embedding_dim,
             )
-            self._init_weights(self.struct_token_idx_embedding)
-            
+            self.add_module("struct_token_idx_embedding", struct_emb)
+
+        # Run the model's weight initialisation routine **once more** so that
+        # the freshly-added sub-modules receive a proper initialisation.  This
+        # mirrors the pattern used in ``ContextEncoderLlamaModel`` and avoids
+        # having to call ``_init_weights`` manually for every future addition.
+        self.post_init()
 
     def _prepare_cache_for_generation(
         self,
