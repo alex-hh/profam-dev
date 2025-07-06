@@ -2,7 +2,7 @@ import functools
 import os
 import re
 import warnings
-from typing import List, Optional
+from typing import List, Optional, Dict
 
 import pandas as pd
 from datasets import Dataset
@@ -17,6 +17,8 @@ from src.data.tokenizers import ProFamTokenizer
 from src.sequence import fasta
 
 from .base import BaseProteinDataset
+
+import numpy as np
 
 
 def has_no_indels(string_list):
@@ -34,6 +36,7 @@ def tokenize_msa(
     proteins = ProteinDocument(
         sequences=sample["MSA"],
         residue_positions=sample["seq_pos"],
+        numerical_structure_tokens=sample.get("numerical_structure_tokens", None),
     )
     tokenized = tokenizer.encode(
         proteins, document_token=document_token, add_final_sep=False
@@ -238,6 +241,57 @@ def build_gym_df(dms_ids, gym_data_dir: str, use_foldseek_msa: bool = False):
     ]
 
 
+# ------------------------------------------------------------------------------------------------------------------
+# Bio2Token helper – attach per-residue numerical structure tokens to each row
+# ------------------------------------------------------------------------------------------------------------------
+
+
+def _attach_bio2token_features(
+    row,
+    bio2token_lookup: Dict[str, Dict[str, List[int]]],
+):
+    """Add per-residue Bio2Token numerical tokens to *row* (in-place).
+
+    The lookup maps DMS_id → dict with keys N_bio2t / CA_bio2t / C_bio2t / O_bio2t (List[int]).
+    We stack the four lists → (L, 4) np.ndarray and store under key ``numerical_structure_tokens``.
+    If no entry is found, we store ``None`` so that downstream code can ignore it.
+    """
+    tokens_rec = bio2token_lookup.get(row["DMS_id"], None)
+    if tokens_rec is None:
+        # Still create a placeholder list so that the key exists in every row
+        if "MSA" in row and isinstance(row["MSA"], list):
+            num_seqs = len(row["MSA"])
+        else:
+            num_seqs = 1
+        row["numerical_structure_tokens"] = [None] * num_seqs
+        return row
+
+    try:
+        struct_arr = np.stack(
+            [
+                tokens_rec["N_bio2t"],
+                tokens_rec["CA_bio2t"],
+                tokens_rec["C_bio2t"],
+                tokens_rec["O_bio2t"],
+            ],
+            axis=-1,
+        )
+    except Exception as e:
+        warnings.warn(f"Failed to construct Bio2Token array for {row['DMS_id']}: {e}")
+        struct_arr = None
+
+    # Align with the number of sequences in the MSA (if available)
+    if "MSA" in row and isinstance(row["MSA"], list):
+        num_seqs = len(row["MSA"])
+    else:
+        num_seqs = 1
+
+    tokens_list = [None] * num_seqs
+    tokens_list[0] = struct_arr  # attach to first (typically WT) sequence
+    row["numerical_structure_tokens"] = tokens_list
+    return row
+
+
 class ProteinGymDataset(BaseProteinDataset):
     def __init__(
         self,
@@ -259,6 +313,8 @@ class ProteinGymDataset(BaseProteinDataset):
         ] = None,  # 0 means no family context, None means use all
         keep_wt: bool = False,
         drop_wt: bool = True,
+        load_bio2token_features: bool = False,
+        bio2token_parquet_path: Optional[str] = None,
     ):
         """Thing that's a bit different about Gym (and family classification)
         is that we have this prompt/completions structure.
@@ -285,7 +341,53 @@ class ProteinGymDataset(BaseProteinDataset):
         self.keep_wt = keep_wt
         self.drop_wt = drop_wt
         self.use_foldseek_msa = use_foldseek_msa
-        if max_context_seqs == 0:
+        self.load_bio2token_features = load_bio2token_features
+
+        # ------------------------------------------------------------------
+        # Lazy-load Bio2Token features (if requested)
+        # ------------------------------------------------------------------
+        if self.load_bio2token_features:
+            default_parquet = os.path.join(
+                gym_data_dir if gym_data_dir is not None else os.path.join("data", "ProteinGym"),
+                "single_sequence_bio2token_parquet",
+                "protein_gym_bio2token.parquet",
+            )
+            parquet_path = (
+                bio2token_parquet_path if bio2token_parquet_path is not None else default_parquet
+            )
+            if not os.path.exists(parquet_path):
+                raise FileNotFoundError(
+                    f"Bio2Token parquet file not found at {parquet_path}. Specify correct path via bio2token_parquet_path."
+                )
+
+            bio2token_df = pd.read_parquet(parquet_path)
+            # Build DMS_id → dict lookup for fast access in map()
+            self.bio2token_lookup: Dict[str, Dict[str, List[int]]] = {
+                r["DMS_id"]: {
+                    "N_bio2t": r["N_bio2t"],
+                    "CA_bio2t": r["CA_bio2t"],
+                    "C_bio2t": r["C_bio2t"],
+                    "O_bio2t": r["O_bio2t"],
+                }
+                for _, r in bio2token_df.iterrows()
+            }
+        else:
+            self.bio2token_lookup = {}
+
+        # If Bio2Token structural tokens are requested but no context sequences are to
+        # be provided, we *must* include the WT sequence so that the numerical tokens
+        # can align to concrete amino-acid tokens.  We therefore override the relevant
+        # options transparently.
+        if self.load_bio2token_features and (max_context_seqs == 0):
+            warnings.warn(
+                "load_bio2token_features=True but max_context_seqs==0 – adding WT sequence as single context sequence to align structural tokens.",
+                stacklevel=2,
+            )
+            self.max_context_seqs = 1
+            self.keep_wt = True
+            self.drop_wt = False
+
+        if self.max_context_seqs == 0:
             if mutant_bos_token != self.document_token:
                 warnings.warn(
                     "Setting self.mutant_bos_token to self.document_token because max_context_seqs is 0"
@@ -321,6 +423,7 @@ class ProteinGymDataset(BaseProteinDataset):
         print(f"  extra_tokens_per_document: {self.extra_tokens_per_document}")
         print(f"  use_msa_pos: {self.use_msa_pos}")
         print(f"  dms_ids: {self.dms_ids}")
+        print(f"  load_bio2token_features: {self.load_bio2token_features}")
 
     def process(
         self,
@@ -370,6 +473,20 @@ class ProteinGymDataset(BaseProteinDataset):
             batched=False,
             num_proc=self.num_proc,
         )
+        # --------------------------------------------------------------
+        # Attach numerical structure tokens (Bio2Token) *before* tokenisation
+        # so that they are incorporated when the tokenizer encodes the prompt.
+        # --------------------------------------------------------------
+        if self.load_bio2token_features and self.bio2token_lookup:
+            dataset = dataset.map(
+                functools.partial(
+                    _attach_bio2token_features, bio2token_lookup=self.bio2token_lookup
+                ),
+                batched=False,
+                num_proc=self.num_proc,
+            )
+
+        # Now tokenise prompt + completions --------------------------------------------------
         dataset = dataset.map(
             functools.partial(
                 tokenize,
@@ -381,11 +498,15 @@ class ProteinGymDataset(BaseProteinDataset):
             remove_columns=remove_columns,
             num_proc=self.num_proc,  # https://huggingface.co/docs/datasets/v2.20.0/en/process#multiprocessing
         )
+
         # https://discuss.huggingface.co/t/dataset-map-return-only-list-instead-torch-tensors/15767
         columns = ["input_ids", "completion_ids", "DMS_scores", "ds_name"]
 
         if tokenizer.embed_residue_index:
             columns += ["residue_index", "completion_residue_index"]
+
+        if self.load_bio2token_features:
+            columns += ["numerical_structure_tokens"]
 
         # TODO: what is right here?
         dataset.set_format(
