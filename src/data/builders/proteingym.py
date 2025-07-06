@@ -348,7 +348,7 @@ class ProteinGymDataset(BaseProteinDataset):
         # ------------------------------------------------------------------
         if self.load_bio2token_features:
             default_parquet = os.path.join(
-                gym_data_dir if gym_data_dir is not None else os.path.join("data", "ProteinGym"),
+                gym_data_dir if gym_data_dir is not None else os.path.join("../data", "ProteinGym"),
                 "single_sequence_bio2token_parquet",
                 "protein_gym_bio2token.parquet",
             )
