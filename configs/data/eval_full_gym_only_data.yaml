@@ -13,8 +13,8 @@ dataset_builders:
     extra_tokens_per_document: 2
     use_msa_pos: false
     num_proc: null
-    max_tokens_per_example: 1024
-    max_context_seqs: null
+    max_tokens_per_example: 7500
+    max_context_seqs: 0
     keep_wt: false
     drop_wt: true
     load_bio2token_features: true
