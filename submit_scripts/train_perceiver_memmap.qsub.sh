@@ -26,5 +26,8 @@ export CUDA_LAUNCH_BLOCKING=1
 ulimit -Sn 4096
 ulimit -Hn 4096
 python ${ROOT_DIR}/src/train.py \
-experiment=train_perceiver_memmap
+experiment=train_perceiver_memmap \
+trainer.accumulate_grad_batches=16 \
+data.batch_size=16 \
+ckpt_path=/SAN/orengolab/cath_plm/ProFam/profam/logs/train_perceiver_fs100/runs/2025-06-22_13-33-02-816125/checkpoints/last.ckpt
 date
