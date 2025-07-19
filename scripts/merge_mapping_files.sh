@@ -39,6 +39,8 @@ temp_dir=$(mktemp -d)
 merged_count=0
 output_count=0
 
+echo "Initial total size of all mapping files: $initial_size bytes"
+
 # Merge files in groups
 for ((i=0; i<total_files; i+=files_per_merge)); do
     # Calculate end index for current group
@@ -50,14 +52,17 @@ for ((i=0; i<total_files; i+=files_per_merge)); do
     # Create output filename
     output_file="$temp_dir/merged_${output_count}.mapping"
     
-    # Merge current group of files
+    # Merge current group of files ensuring exact content preservation
     if [ $i -eq $end ]; then
         cp "${mapping_files[$i]}" "$output_file"
     else
-        # First file
-        cat "${mapping_files[$i]}" > "$output_file"
-        # Remaining files in the group
+        # First file - copy as is
+        cp "${mapping_files[$i]}" "$output_file"
+        # Remaining files - ensure newline at end of current file and append
         for j in $(seq $((i + 1)) $end); do
+            if [ -s "$output_file" ] && [ $(tail -c1 "$output_file" | wc -l) -eq 0 ]; then
+                echo >> "$output_file"  # Add newline if missing
+            fi
             cat "${mapping_files[$j]}" >> "$output_file"
         done
     fi
@@ -69,6 +74,14 @@ done
 for file in "$temp_dir"/*.mapping; do
     mv "$file" "$target_dir/"
 done
+
+# Calculate final size
+merged_files=($(find "$target_dir" -name "merged_*.mapping"))
+final_size=$(stat -f %z "${merged_files[@]}" | awk '{total += $1} END {print total}')
+
+echo "Initial size: $initial_size bytes"
+echo "Final size: $final_size bytes"
+echo "Difference: $(($final_size - $initial_size)) bytes"
 
 # Cleanup
 rm -rf "$temp_dir"
