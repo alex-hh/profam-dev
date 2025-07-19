@@ -15,9 +15,10 @@ if [ ! -d "$target_dir" ]; then
     exit 1
 fi
 
-# Find all mapping files
+# Find all mapping files and get initial total size
 mapping_files=($(find "$target_dir" -name "*mapping"))
 total_files=${#mapping_files[@]}
+initial_size=$(find "$target_dir" -name "*mapping" -exec stat -c%s {} \; | awk '{total += $1} END {print total}')
 
 # Check if we have enough files
 if [ "$total_files" -lt "$desired_num" ]; then
@@ -76,12 +77,14 @@ for file in "$temp_dir"/*.mapping; do
 done
 
 # Calculate final size
-merged_files=($(find "$target_dir" -name "merged_*.mapping"))
-final_size=$(stat -f %z "${merged_files[@]}" | awk '{total += $1} END {print total}')
+final_size=$(find "$target_dir" -name "merged_*.mapping" -exec stat -c%s {} \; | awk '{total += $1} END {print total}')
 
 echo "Initial size: $initial_size bytes"
 echo "Final size: $final_size bytes"
-echo "Difference: $(($final_size - $initial_size)) bytes"
+if [ -n "$initial_size" ] && [ -n "$final_size" ]; then
+    difference=$((final_size - initial_size))
+    echo "Difference: $difference bytes"
+fi
 
 # Cleanup
 rm -rf "$temp_dir"
