@@ -54,10 +54,12 @@ for ((i=0; i<total_files; i+=files_per_merge)); do
     if [ $i -eq $end ]; then
         cp "${mapping_files[$i]}" "$output_file"
     else
-        cat "${mapping_files[$i]}"
+        # First file
+        cat "${mapping_files[$i]}" > "$output_file"
+        # Remaining files in the group
         for j in $(seq $((i + 1)) $end); do
-            cat "${mapping_files[$j]}"
-        done > "$output_file"
+            cat "${mapping_files[$j]}" >> "$output_file"
+        done
     fi
     
     output_count=$((output_count + 1))
