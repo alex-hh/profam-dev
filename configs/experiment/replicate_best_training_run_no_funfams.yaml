@@ -111,7 +111,7 @@ trainer:
   accelerator: gpu
   devices: auto
   check_val_every_n_epoch: 1
-  val_check_interval: 50000
+  val_check_interval: 12000
   target_tokens_per_batch: null
   tokens_per_document: 30000
   batch_size: ${data.batch_size}

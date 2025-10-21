@@ -8,13 +8,14 @@
 #SBATCH --gres=gpu:4
 #SBATCH --cpus-per-task=64
 #SBATCH --mem=256G
-#SBATCH --signal=B:USR1@300
+#SBATCH --signal=B:USR1@600
 
 set -euo pipefail
 
 # Requeue on pre-timeout and forward TERM to child so it can checkpoint
 pre_timeout_handler() {
   echo "[$(date)] SIGUSR1 received: pre-timeout; asking child to checkpoint and exit"
+  date
   if [ -n "${APP_PID:-}" ]; then
     kill -TERM "-\$APP_PID" 2>/dev/null || true
   fi
