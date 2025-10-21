@@ -82,7 +82,8 @@ class BaseLitModule(LightningModule):
         optimizer: str = "adamw",
         override_optimizer_on_load: bool = False,  # if True overwrite lr params from checkpoint w config params
         ignore_index: int = -100,
-        gym_results_save_dir = None
+        gym_results_save_dir = None,
+        resample_downweighter: float = 0.6,
     ) -> None:
         super().__init__()
         self.model = model
@@ -98,6 +99,7 @@ class BaseLitModule(LightningModule):
         self.override_optimizer_on_load = override_optimizer_on_load
         self.ignore_index = ignore_index
         self.timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        self.resample_downweighter = resample_downweighter
         if gym_results_save_dir is not None:
             # self.gym_results_save_dir = os.path.join(gym_results_save_dir, self.timestamp)
             self.gym_results_save_dir = gym_results_save_dir
@@ -525,6 +527,7 @@ class BaseFamilyLitModule(BaseLitModule):
         max_tokens: int = 8192,
         gym_subsamples_per_n: int = 5,
         gym_results_save_dir = None,
+        resample_downweighter: float = 0.6,
     ):
         super().__init__(
             model,
@@ -537,7 +540,8 @@ class BaseFamilyLitModule(BaseLitModule):
             scoring_max_tokens=scoring_max_tokens,
             optimizer="adamw",
             override_optimizer_on_load=override_optimizer_on_load,
-            gym_results_save_dir=gym_results_save_dir
+            gym_results_save_dir=gym_results_save_dir,
+            resample_downweighter=resample_downweighter,
         )
         self.scoring_max_tokens = scoring_max_tokens
         self.use_kv_cache_for_scoring = use_kv_cache_for_scoring
@@ -1742,7 +1746,6 @@ class BaseFamilyLitModule(BaseLitModule):
         coverage_multiplier: float = 0.0,
         seq_sim_multiplier: float = 0.0,
         precomputed_multiplier: float = 1.0,
-        resample_downweighter: float = 0.6
     ):
         """
         re-implementation of v9 to remove the log forward search
@@ -1818,7 +1821,7 @@ class BaseFamilyLitModule(BaseLitModule):
                         n_opt = int(random.choice(vals_in_range))
                     idxs = rng_np.choice(np.arange(total_seqs), size=min(n_opt, total_seqs), replace=False, p=weights).tolist()
                     # Downweight the probability of re-sampling chosen indices and renormalise
-                    weights[idxs] *= resample_downweighter
+                    weights[idxs] *= self.resample_downweighter
                     w_sum = weights.sum()
                     if w_sum > 0:
                         weights /= w_sum

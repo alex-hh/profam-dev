@@ -43,6 +43,7 @@ class LlamaLitModule(BaseFamilyLitModule):
         use_ll_threshold_loss: bool = False,
         ll_threshold: float = -1.3,
         gym_subsamples_per_n: int = 5,
+        resample_downweighter: float = 0.6,
     ) -> None:
         """
         From the paper:
@@ -90,6 +91,7 @@ class LlamaLitModule(BaseFamilyLitModule):
             override_optimizer_on_load=override_optimizer_on_load,
             gym_results_save_dir=gym_results_save_dir,
             gym_subsamples_per_n=gym_subsamples_per_n,
+            resample_downweighter=resample_downweighter,
         )
 
         if use_focal_loss:
