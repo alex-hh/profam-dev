@@ -1775,7 +1775,7 @@ class BaseFamilyLitModule(BaseLitModule):
             assumed_seq_len = (min_seq_len + avg_seq_len) / 2
             max_n_by_tokens = max(0, min(int(max_context_tokens // assumed_seq_len) + 2, total_seqs)) if avg_seq_len > 0 else 0
             # find range of n_opt values that are in the target likelihood range:
-            lower_bound = max_n_by_tokens // 2
+            lower_bound = min(1, total_seqs)
             upper_bound = min(max_n_by_tokens, total_seqs)
             vals_in_range = list(np.arange(lower_bound, upper_bound + 1, dtype=int))
             if len(vals_in_range) == 0:
