@@ -58,36 +58,36 @@ def _pick_best_pred_pdb(pred_dir):
 if __name__=="__main__":
     previous_path = os.environ["PATH"]
     os.environ["PATH"] = f"/mnt/disk2/colabfold_2025_09/localcolabfold/colabfold-conda/bin:{previous_path}"
-    input_fasta_pattern = "../CASP14/casp14-monomer-benchmark/fasta-full/*.fasta"
+    input_fasta_pattern = "../CASP14/casp14-monomer-benchmark/pdb-domain/fasta-output/*.fasta"
     input_fastas = glob.glob(input_fasta_pattern)
     rows = []
     for input_fasta in input_fastas:
         casp_id = input_fasta.split("/")[-1].split(".")[0]
         try:
-            ground_truth_pdb_path = glob.glob(f"../CASP16/pdbs/{casp_id}*.pdb")[0]
+            ground_truth_pdb_path = glob.glob(f"../CASP14/casp14-monomer-benchmark/pdb-domain/{casp_id}*.pdb")[0]
         except IndexError:
             print(f"No ground-truth PDB found for {casp_id}; skipping")
             continue
 
-        output_dir_with = f"../CASP16/colabfold_outputs/{casp_id}/{casp_id}_with_MSA"
+        output_dir_with = f"../CASP14/colabfold_outputs/{casp_id}/{casp_id}_with_MSA"
         if not os.path.exists(output_dir_with) or len(os.listdir(output_dir_with)) == 0:
-            command = f"colabfold_batch {input_fasta} ../CASP16/colabfold_outputs/{casp_id}/{casp_id}_with_MSA"
+            command = f"colabfold_batch {input_fasta} ../CASP14/colabfold_outputs/{casp_id}/{casp_id}_with_MSA"
             os.system(command)
         else:
             print(f"Skipping {input_fasta} (with MSA) as output directory already exists")
 
-        output_dir_no = f"../CASP16/colabfold_outputs/{casp_id}/{casp_id}_no_MSA"
+        output_dir_no = f"../CASP14/colabfold_outputs/{casp_id}/{casp_id}_no_MSA"
         if not os.path.exists(output_dir_no) or len(os.listdir(output_dir_no)) == 0:
-            command = f"colabfold_batch {input_fasta} ../CASP16/colabfold_outputs/{casp_id}/{casp_id}_no_MSA --msa-mode single_sequence"
+            command = f"colabfold_batch {input_fasta} ../CASP14/colabfold_outputs/{casp_id}/{casp_id}_no_MSA --msa-mode single_sequence"
             os.system(command)
         else:
             print(f"Skipping {input_fasta} (no MSA) as output directory already exists")
 
 
-        output_dir_with_synthetic = f"../CASP16/colabfold_outputs/{casp_id}/{casp_id}_with_synthetic_MSA_round2"
+        output_dir_with_synthetic = f"../CASP14/colabfold_outputs/{casp_id}/{casp_id}_with_synthetic_MSA_round2"
         # if not os.path.exists(output_dir_with_synthetic) or len(os.listdir(output_dir_with_synthetic)) == 0:
         if True:
-            a3m_path = f"../CASP16/ProFam_synthetic_msas/{casp_id}.a3m"
+            a3m_path = f"../CASP14/ProFam_synthetic_msas/{casp_id}.a3m"
             if not os.path.exists(a3m_path):
                 print(f"Skipping {input_fasta} (with synthetic MSA) as a3m file does not exist")
                 continue
@@ -96,10 +96,10 @@ if __name__=="__main__":
         else:
             print(f"Skipping {input_fasta} (with synthetic MSA) as output directory already exists")
 
-        output_dir_with_synthetic_1200 = f"../CASP16/colabfold_outputs/{casp_id}/{casp_id}_with_synthetic_MSA_1200_round2"
+        output_dir_with_synthetic_1200 = f"../CASP14/colabfold_outputs/{casp_id}/{casp_id}_with_synthetic_MSA_1200_round2"
         # if not os.path.exists(output_dir_with_synthetic_1200) or len(os.listdir(output_dir_with_synthetic_1200)) == 0:
         if True:
-            a3m_path = f"../CASP16/ProFam_synthetic_msas_1200/{casp_id}.a3m"
+            a3m_path = f"../CASP14/ProFam_synthetic_msas_1200/{casp_id}.a3m"
             if not os.path.exists(a3m_path):
                 print(f"Skipping {input_fasta} (with synthetic MSA 1200) as a3m file does not exist")
                 continue
@@ -109,9 +109,9 @@ if __name__=="__main__":
             print(f"Skipping {input_fasta} (with synthetic MSA) as output directory already exists")
 
 
-        output_dir_with_synthetic_poet = f"../CASP16/colabfold_outputs/{casp_id}/{casp_id}_with_synthetic_MSA_poet"
+        output_dir_with_synthetic_poet = f"../CASP14/colabfold_outputs/{casp_id}/{casp_id}_with_synthetic_MSA_poet"
         if not os.path.exists(output_dir_with_synthetic_poet) or len(os.listdir(output_dir_with_synthetic_poet)) == 0:
-            a3m_path = f"../CASP16/poet_casp16_synthetic_msas/{casp_id}.a3m"
+            a3m_path = f"../CASP14/poet_CASP14_synthetic_msas/{casp_id}.a3m"
             if not os.path.exists(a3m_path):
                 print(f"Skipping {input_fasta} (with synthetic MSA poet) as a3m file does not exist")
                 continue
@@ -121,9 +121,9 @@ if __name__=="__main__":
             print(f"Skipping {input_fasta} (with synthetic MSA poet) as output directory already exists")
 
 
-        output_dir_with_random = f"../CASP16/colabfold_outputs/{casp_id}/{casp_id}_with_random_MSA"
+        output_dir_with_random = f"../CASP14/colabfold_outputs/{casp_id}/{casp_id}_with_random_MSA"
         if not os.path.exists(output_dir_with_random) or len(os.listdir(output_dir_with_random)) == 0:
-            a3m_path = f"../CASP16/random_synthetic_msas/{casp_id}.a3m"
+            a3m_path = f"../CASP14/random_synthetic_msas/{casp_id}.a3m"
             if not os.path.exists(a3m_path):
                 print(f"Skipping {input_fasta} (with random MSA) as a3m file does not exist")
                 continue
@@ -220,7 +220,7 @@ if __name__=="__main__":
             
         })
 
-    metrics_csv = "../CASP16/colabfold_outputs/metrics_vary_msas.csv"
+    metrics_csv = "../CASP14/colabfold_outputs/metrics_vary_msas.csv"
     df = pd.DataFrame(rows)
     df.to_csv(metrics_csv, index=False)
     os.environ["PATH"] = previous_path

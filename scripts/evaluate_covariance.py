@@ -320,6 +320,14 @@ def make_combined_aligned_fastas(natural_fasta: str, synthetic_fasta: str) -> Tu
 
     return nat_aln_path, syn_aln_path, combined_aln_path
 
+def lines_in_fasta(fasta_path: str) -> int:
+    return sum(1 for _ in SeqIO.parse(fasta_path, "fasta"))
+
+def prop_fasta_is_gaps(fasta_path: str) -> float:
+    records = list(SeqIO.parse(fasta_path, "fasta"))
+    seq_len = len(records[0].seq)
+    props_gap = [seq.count("-") / seq_len for seq in records]
+    return np.mean(props_gap)
 
 if __name__ == "__main__":
     synthetic_fasta_pattern = "../sampling_results/profam_ec_multi_seq_clustered_c70_pid_30_with_ensemble/*.fasta"
@@ -328,6 +336,8 @@ if __name__ == "__main__":
     natural_fasta_pattern = "../data/ec/ec_validation_dataset_clustered_c70_pid_30/alignments/*filtered.fasta"
     natural_fasta_paths = glob.glob(natural_fasta_pattern)
     natural_ec_nums = [os.path.basename(f).split("_cluster")[0] for f in natural_fasta_paths]
+    min_natural_seqs = 200
+    max_prop_gaps = 0.7
     # Keep only ECs that have synthetic generations
     all_rows = []
     natural_fasta_paths = [f for f in natural_fasta_paths if os.path.basename(f).split("_cluster")[0] in synthetic_ec_nums]
@@ -337,10 +347,13 @@ if __name__ == "__main__":
         if len(matching_natural) == 0:
             continue
         natural_eval_fasta = matching_natural[0]
-
+        if lines_in_fasta(natural_eval_fasta) < min_natural_seqs:
+            continue
         # Build combined alignment and split into aligned natural and aligned synthetic
         nat_aln_path, syn_aln_path, _combined_aln = make_combined_aligned_fastas(natural_eval_fasta, synthetic_fasta)
-
+        natural_prop_gaps = prop_fasta_is_gaps(natural_eval_fasta)
+        aligned_prop_gaps = prop_fasta_is_gaps(nat_aln_path)
+        print(f"Natural prop gaps: {round(natural_prop_gaps, 2)}, Aligned prop gaps: {round(aligned_prop_gaps, 2)}")
         # Compute covariance correlations on synchronized columns
         results = assess_correlation_preservation(nat_aln_path, [syn_aln_path])
         for k, v in results.items():
