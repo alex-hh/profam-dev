@@ -352,6 +352,13 @@ if __name__ == "__main__":
         # Build combined alignment and split into aligned natural and aligned synthetic
         nat_aln_path, syn_aln_path, _combined_aln = make_combined_aligned_fastas(natural_eval_fasta, synthetic_fasta)
         natural_prop_gaps = prop_fasta_is_gaps(natural_eval_fasta)
+        if natural_prop_gaps > max_prop_gaps:
+            continue
+        else:
+            copy_dir = os.path.join(os.path.dirname(natural_eval_fasta), "min_count_200_max_percent_gaps_70")
+            os.makedirs(copy_dir, exist_ok=True)
+            shutil.copy(natural_eval_fasta, os.path.join(copy_dir, os.path.basename(natural_eval_fasta)))
+        continue
         aligned_prop_gaps = prop_fasta_is_gaps(nat_aln_path)
         print(f"Natural prop gaps: {round(natural_prop_gaps, 2)}, Aligned prop gaps: {round(aligned_prop_gaps, 2)}")
         # Compute covariance correlations on synchronized columns
