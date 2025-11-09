@@ -57,7 +57,8 @@ def _pick_best_pred_pdb(pred_dir):
 
 if __name__=="__main__":
     previous_path = os.environ["PATH"]
-    os.environ["PATH"] = f"/mnt/disk2/colabfold_2025_09/localcolabfold/colabfold-conda/bin:{previous_path}"
+    cuda_path = "/etc/alternatives/cuda-12/bin"
+    os.environ["PATH"] = f"{cuda_path}:/mnt/disk2/colabfold_2025_09/localcolabfold/colabfold-conda/bin:{previous_path}"
     input_fasta_pattern = "../CASP14/casp14-monomer-benchmark/pdb-domain/fasta-output/*.fasta"
     input_fastas = glob.glob(input_fasta_pattern)
     rows = []
@@ -70,39 +71,45 @@ if __name__=="__main__":
             continue
 
         output_dir_with = f"../CASP14/colabfold_outputs/{casp_id}/{casp_id}_with_MSA"
-        if not os.path.exists(output_dir_with) or len(os.listdir(output_dir_with)) == 0:
+        if not os.path.exists(output_dir_with) or len(glob.glob(os.path.join(output_dir_with, "*.pdb"))) == 0:
+            if len(glob.glob(os.path.join(output_dir_with, "*.a3m"))) == 1:
+                a3m_path = glob.glob(os.path.join(output_dir_with, "*.a3m"))[0]
+                command = f"colabfold_batch {a3m_path} {output_dir_with}"
+                os.system(command)
+            else:
+                command = f"colabfold_batch {input_fasta} {output_dir_with}"
+                os.system(command)
             command = f"colabfold_batch {input_fasta} ../CASP14/colabfold_outputs/{casp_id}/{casp_id}_with_MSA"
             os.system(command)
         else:
             print(f"Skipping {input_fasta} (with MSA) as output directory already exists")
 
         output_dir_no = f"../CASP14/colabfold_outputs/{casp_id}/{casp_id}_no_MSA"
-        if not os.path.exists(output_dir_no) or len(os.listdir(output_dir_no)) == 0:
+        if not os.path.exists(output_dir_no) or len(glob.glob(os.path.join(output_dir_no, "*.pdb"))) == 0:
             command = f"colabfold_batch {input_fasta} ../CASP14/colabfold_outputs/{casp_id}/{casp_id}_no_MSA --msa-mode single_sequence"
             os.system(command)
         else:
             print(f"Skipping {input_fasta} (no MSA) as output directory already exists")
 
 
-        output_dir_with_synthetic = f"../CASP14/colabfold_outputs/{casp_id}/{casp_id}_with_synthetic_MSA_round2"
+        # output_dir_with_synthetic = f"../CASP14/colabfold_outputs/{casp_id}/{casp_id}_with_synthetic_MSA_round2"
         # if not os.path.exists(output_dir_with_synthetic) or len(os.listdir(output_dir_with_synthetic)) == 0:
-        if True:
-            a3m_path = f"../CASP14/ProFam_synthetic_msas/{casp_id}.a3m"
-            if not os.path.exists(a3m_path):
-                print(f"Skipping {input_fasta} (with synthetic MSA) as a3m file does not exist")
-                continue
-            command = f"colabfold_batch {a3m_path} {output_dir_with_synthetic}"
-            os.system(command)
-        else:
-            print(f"Skipping {input_fasta} (with synthetic MSA) as output directory already exists")
+        # if True:
+        #     a3m_path = f"../CASP14/ProFam_synthetic_msas/{casp_id}.a3m"
+        #     if not os.path.exists(a3m_path):
+        #         print(f"Skipping {input_fasta} (with synthetic MSA) as a3m file does not exist")
+        #         continue
+        #     command = f"colabfold_batch {a3m_path} {output_dir_with_synthetic}"
+        #     os.system(command)
+        # else:
+        #     print(f"Skipping {input_fasta} (with synthetic MSA) as output directory already exists")
 
-        output_dir_with_synthetic_1200 = f"../CASP14/colabfold_outputs/{casp_id}/{casp_id}_with_synthetic_MSA_1200_round2"
-        # if not os.path.exists(output_dir_with_synthetic_1200) or len(os.listdir(output_dir_with_synthetic_1200)) == 0:
-        if True:
-            a3m_path = f"../CASP14/ProFam_synthetic_msas_1200/{casp_id}.a3m"
+        output_dir_with_synthetic_1200 = f"../CASP14/colabfold_outputs/{casp_id}/{casp_id}_with_synthetic_MSA_1200"
+        if not os.path.exists(output_dir_with_synthetic_1200) or len(glob.glob(os.path.join(output_dir_with_synthetic_1200, "*.pdb"))) == 0:
+            a3m_path = f"../CASP14/ProFam_synthetic_msas_domains_1200/{casp_id}.a3m"
             if not os.path.exists(a3m_path):
                 print(f"Skipping {input_fasta} (with synthetic MSA 1200) as a3m file does not exist")
-                continue
+                # continue
             command = f"colabfold_batch {a3m_path} {output_dir_with_synthetic_1200}"
             os.system(command)
         else:
@@ -110,11 +117,11 @@ if __name__=="__main__":
 
 
         output_dir_with_synthetic_poet = f"../CASP14/colabfold_outputs/{casp_id}/{casp_id}_with_synthetic_MSA_poet"
-        if not os.path.exists(output_dir_with_synthetic_poet) or len(os.listdir(output_dir_with_synthetic_poet)) == 0:
+        if not os.path.exists(output_dir_with_synthetic_poet) or len(glob.glob(os.path.join(output_dir_with_synthetic_poet, "*.pdb"))) == 0:
             a3m_path = f"../CASP14/poet_CASP14_synthetic_msas/{casp_id}.a3m"
             if not os.path.exists(a3m_path):
                 print(f"Skipping {input_fasta} (with synthetic MSA poet) as a3m file does not exist")
-                continue
+                # continue
             command = f"colabfold_batch {a3m_path} {output_dir_with_synthetic_poet} --num-models 1"
             os.system(command)
         else:
@@ -126,7 +133,7 @@ if __name__=="__main__":
             a3m_path = f"../CASP14/random_synthetic_msas/{casp_id}.a3m"
             if not os.path.exists(a3m_path):
                 print(f"Skipping {input_fasta} (with random MSA) as a3m file does not exist")
-                continue
+                # continue
             command = f"colabfold_batch {a3m_path} {output_dir_with_random} --num-models 1"
             os.system(command)
         else:
@@ -134,10 +141,26 @@ if __name__=="__main__":
 
         best_with_pdb, best_with_plddt = _pick_best_pred_pdb(output_dir_with) if os.path.exists(output_dir_with) else (None, float("nan"))
         best_no_pdb, best_no_plddt = _pick_best_pred_pdb(output_dir_no) if os.path.exists(output_dir_no) else (None, float("nan"))
-        best_with_synthetic_pdb, best_with_synthetic_plddt = _pick_best_pred_pdb(output_dir_with_synthetic) if os.path.exists(output_dir_with_synthetic) else (None, float("nan"))
-        best_with_random_pdb, best_with_random_plddt = _pick_best_pred_pdb(output_dir_with_random) if os.path.exists(output_dir_with_random) else (None, float("nan"))
-        best_with_synthetic_1200_pdb, best_with_synthetic_1200_plddt = _pick_best_pred_pdb(output_dir_with_synthetic_1200) if os.path.exists(output_dir_with_synthetic_1200) else (None, float("nan"))
-        best_with_synthetic_poet_pdb, best_with_synthetic_poet_plddt = _pick_best_pred_pdb(output_dir_with_synthetic_poet) if os.path.exists(output_dir_with_synthetic_poet) else (None, float("nan"))
+        try:
+            best_with_synthetic_pdb, best_with_synthetic_plddt = _pick_best_pred_pdb(output_dir_with_synthetic) if os.path.exists(output_dir_with_synthetic) else (None, float("nan"))
+        except:
+            best_with_synthetic_pdb = None
+            best_with_synthetic_plddt = float("nan")
+        try:
+            best_with_random_pdb, best_with_random_plddt = _pick_best_pred_pdb(output_dir_with_random) if os.path.exists(output_dir_with_random) else (None, float("nan"))
+        except:
+            best_with_random_pdb = None
+            best_with_random_plddt = float("nan")
+        try:
+            best_with_synthetic_1200_pdb, best_with_synthetic_1200_plddt = _pick_best_pred_pdb(output_dir_with_synthetic_1200) if os.path.exists(output_dir_with_synthetic_1200) else (None, float("nan"))
+        except:
+            best_with_synthetic_1200_pdb = None
+            best_with_synthetic_1200_plddt = float("nan")
+        try:
+            best_with_synthetic_poet_pdb, best_with_synthetic_poet_plddt = _pick_best_pred_pdb(output_dir_with_synthetic_poet) if os.path.exists(output_dir_with_synthetic_poet) else (None, float("nan"))
+        except:
+            best_with_synthetic_poet_pdb = None
+            best_with_synthetic_poet_plddt = float("nan")
 
         # Compute metrics
         tm_with = rmsd_with = float("nan")
@@ -193,28 +216,28 @@ if __name__=="__main__":
             "pred_with_msa_pdb": best_with_pdb or "",
             "pred_with_msa_mean_plddt": best_with_plddt if not np.isnan(best_with_plddt) else "",
             "pred_no_msa_mean_plddt": best_no_plddt if not np.isnan(best_no_plddt) else "",
-            "pred_with_synthetic_mean_plddt": best_with_synthetic_plddt if not np.isnan(best_with_synthetic_plddt) else "",
-            "pred_with_random_mean_plddt": best_with_random_plddt if not np.isnan(best_with_random_plddt) else "",
+            # "pred_with_synthetic_mean_plddt": best_with_synthetic_plddt if not np.isnan(best_with_synthetic_plddt) else "",
+            # "pred_with_random_mean_plddt": best_with_random_plddt if not np.isnan(best_with_random_plddt) else "",
             "pred_with_synthetic_1200_mean_plddt": best_with_synthetic_1200_plddt if not np.isnan(best_with_synthetic_1200_plddt) else "",
-            "pred_with_synthetic_poet_mean_plddt": best_with_synthetic_poet_plddt if not np.isnan(best_with_synthetic_poet_plddt) else "",
+            # "pred_with_synthetic_poet_mean_plddt": best_with_synthetic_poet_plddt if not np.isnan(best_with_synthetic_poet_plddt) else "",
             "tm_with_msa": tm_with if not np.isnan(tm_with) else "",
             "tm_no_msa": tm_no if not np.isnan(tm_no) else "",
-            "tm_with_synthetic": tm_with_synthetic if not np.isnan(tm_with_synthetic) else "",
-            "tm_with_random": tm_with_random if not np.isnan(tm_with_random) else "",
+            # "tm_with_synthetic": tm_with_synthetic if not np.isnan(tm_with_synthetic) else "",
+            # "tm_with_random": tm_with_random if not np.isnan(tm_with_random) else "",
             "tm_with_synthetic_1200": tm_with_synthetic_1200 if not np.isnan(tm_with_synthetic_1200) else "",
-            "tm_with_synthetic_poet": tm_with_synthetic_poet if not np.isnan(tm_with_synthetic_poet) else "",
+            # "tm_with_synthetic_poet": tm_with_synthetic_poet if not np.isnan(tm_with_synthetic_poet) else "",
             "rmsd_with_msa": rmsd_with if not np.isnan(rmsd_with) else "",
             "rmsd_no_msa": rmsd_no if not np.isnan(rmsd_no) else "",
-            "rmsd_with_synthetic": rmsd_with_synthetic if not np.isnan(rmsd_with_synthetic) else "",
-            "rmsd_with_random": rmsd_with_random if not np.isnan(rmsd_with_random) else "",
+            # "rmsd_with_synthetic": rmsd_with_synthetic if not np.isnan(rmsd_with_synthetic) else "",
+            # "rmsd_with_random": rmsd_with_random if not np.isnan(rmsd_with_random) else "",
             "rmsd_with_synthetic_1200": rmsd_with_synthetic_1200 if not np.isnan(rmsd_with_synthetic_1200) else "",
-            "rmsd_with_synthetic_poet": rmsd_with_synthetic_poet if not np.isnan(rmsd_with_synthetic_poet) else "",
+            # "rmsd_with_synthetic_poet": rmsd_with_synthetic_poet if not np.isnan(rmsd_with_synthetic_poet) else "",
             "lddt_with_msa": lddt_with if not np.isnan(lddt_with) else "",
             "lddt_no_msa": lddt_no if not np.isnan(lddt_no) else "",
-            "lddt_with_synthetic": lddt_with_synthetic if not np.isnan(lddt_with_synthetic) else "",
-            "lddt_with_random": lddt_with_random if not np.isnan(lddt_with_random) else "",
+            # "lddt_with_synthetic": lddt_with_synthetic if not np.isnan(lddt_with_synthetic) else "",
+            # "lddt_with_random": lddt_with_random if not np.isnan(lddt_with_random) else "",
             "lddt_with_synthetic_1200": lddt_with_synthetic_1200 if not np.isnan(lddt_with_synthetic_1200) else "",
-            "lddt_with_synthetic_poet": lddt_with_synthetic_poet if not np.isnan(lddt_with_synthetic_poet) else "",
+            # "lddt_with_synthetic_poet": lddt_with_synthetic_poet if not np.isnan(lddt_with_synthetic_poet) else "",
             "gt_len": gt_len if gt_len is not None else "",
             "pred_with_len": pred_with_len if pred_with_len is not None else "",
             

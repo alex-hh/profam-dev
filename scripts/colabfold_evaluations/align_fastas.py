@@ -39,11 +39,13 @@ def run(cmd):
 if __name__=="__main__":
 
     # Inputs (adjust if needed)
-    queries = glob.glob("../CASP16/target_fastas/*.fasta")
-    queries = glob.glob("../data/viral_bfvd_logan_individual/*.fasta")
+    # queries = glob.glob("../CASP16/target_fastas/*.fasta")
+    # queries = glob.glob("../data/viral_bfvd_logan_individual/*.fasta")
+    queries  = glob.glob("../CASP14/casp14-monomer-benchmark/pdb-domain/fasta-output/*.fasta")
     # sampled_fasta_dir = "../CASP16/ProFam_synthetic_msas"
     # sampled_fasta_dir = "../CASP16/poet_casp16_synthetic_msas"
-    sampled_fasta_dir = "../data/viral_bfvd_logan_individual/synthetic_msas/"
+    # sampled_fasta_dir = "../data/viral_bfvd_logan_individual/synthetic_msas/"
+    sampled_fasta_dir = "../CASP14/ProFam_synthetic_msas_domains_1200"
     threads = int(os.environ.get("MMSEQS_THREADS", "24"))
     hhfilter_binary = os.environ.get("HHFILTER_BINARY", "/mnt/disk2/msa_pairformer/hhsuite/hhfilter")
 
