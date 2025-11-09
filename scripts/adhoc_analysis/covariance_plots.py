@@ -60,19 +60,19 @@ def plot_histogram(profam_vals: np.ndarray, poet_vals: np.ndarray, target_column
     # Add dashed vertical lines for means and annotate with mean values (2 dp)
     ax = plt.gca()
     ymax = ax.get_ylim()[1]
-    text_y = ymax * 0.95
+    text_y = ymax * 0.99 
     if profam_vals.size > 0:
         profam_mean = float(np.mean(profam_vals))
         if np.isfinite(profam_mean):
             ax.axvline(profam_mean, color=COLORS["ProFam"], linestyle="--", linewidth=1.5, alpha=0.9)
             ax.text(
-                profam_mean,
+                profam_mean + 0.007,
                 text_y,
                 f"{profam_mean:.2f}",
                 color=COLORS["ProFam"],
                 ha="center",
                 va="top",
-                fontsize=10,
+                fontsize=13,
                 fontfamily="serif",
             )
     if poet_vals.size > 0:
@@ -80,13 +80,13 @@ def plot_histogram(profam_vals: np.ndarray, poet_vals: np.ndarray, target_column
         if np.isfinite(poet_mean):
             ax.axvline(poet_mean, color=COLORS["PoET"], linestyle="--", linewidth=1.5, alpha=0.9)
             ax.text(
-                poet_mean,
+                poet_mean + 0.007,
                 text_y,
                 f"{poet_mean:.2f}",
                 color=COLORS["PoET"],
                 ha="center",
                 va="top",
-                fontsize=10,
+                fontsize=13,
                 fontfamily="serif",
             )
     plt.xlabel("PCC of empirical covariance tensor natural vs. generated sequences", fontfamily='serif', fontsize=12)

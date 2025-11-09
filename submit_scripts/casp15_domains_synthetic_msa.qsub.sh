@@ -22,7 +22,7 @@ ROOT_DIR='/SAN/orengolab/cath_plm/ProFam/profam'
 cd $ROOT_DIR
 export PYTHONPATH=$PYTHONPATH:$ROOT_DIR
 python ${ROOT_DIR}/scripts/sample_sequences_from_checkpoint_model.py \
---glob "/SAN/orengolab/cath_plm/ProFam/CASP15/casp15.targets.TS-domains.public_12.20.2022" \
+--glob "/SAN/orengolab/cath_plm/ProFam/CASP15/casp15.targets.TS-domains.public_12.20.2022/*.fasta" \
 --save_dir /SAN/orengolab/cath_plm/ProFam/CASP15/ProFam_synthetic_msas_domains_600 \
 --sampler single \
 --num_samples 600 \
