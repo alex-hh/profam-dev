@@ -8,7 +8,7 @@
 #$ -l hostname=!(bubba-213-1*)
 #$ -l h_rt=47:55:30
 #$ -S /bin/bash
-#$ -N GYMindels1
+#$ -N GYMindels2_no_downweight
 #$ -t 1-10
 #$ -o /SAN/orengolab/cath_plm/ProFam/qsub_logs/
 #$ -wd /SAN/orengolab/cath_plm/ProFam/profam
@@ -50,7 +50,7 @@ data.dataset_builders.proteingym.dms_ids=null \
 data.dataset_builders.proteingym.max_mutated_sequences=1000 \
 +data.dataset_builders.proteingym.max_completion_length=null \
 data.dataset_builders.proteingym.use_filtered_msa=false \
-+model.gym_results_save_dir="${DIR}/indels_poet_msa_diversity_weighting_only" \
++model.gym_results_save_dir="${DIR}/indels_poet_msa_diversity_weighting_only_v10_no_downweight" \
 +data.dataset_builders.proteingym.msa_folder_name=PoET_DMS_msa_files/DMS_indels \
 +model.gym_subsamples_per_n=120 \
 +data.dataset_builders.proteingym.task_index=$((SGE_TASK_ID - 1)) \

@@ -43,7 +43,7 @@ class LlamaLitModule(BaseFamilyLitModule):
         use_ll_threshold_loss: bool = False,
         ll_threshold: float = -1.3,
         gym_subsamples_per_n: int = 5,
-        resample_downweighter: float = 0.6,
+        resample_downweighter: float = 1.0,
     ) -> None:
         """
         From the paper:
