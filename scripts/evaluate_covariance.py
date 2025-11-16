@@ -18,6 +18,48 @@ from data_creation_scripts.ec_clustered_validation_dataset import align_with_maf
 # 20 standard amino acids; gaps are ignored for correlation purposes
 ALPHABET_20 = "ACDEFGHIKLMNPQRSTVWY"
 
+def _compute_non_gap_column_mask(
+    aligned_fasta_path: str,
+    max_gap_fraction: float = 0.75,
+) -> np.ndarray:
+    """
+    Compute a boolean mask over columns to keep, removing columns where
+    at least `max_gap_fraction` of sequences have a gap ('-' or '.').
+    """
+    records = list(SeqIO.parse(aligned_fasta_path, "fasta"))
+    if len(records) == 0:
+        raise ValueError(f"No sequences found in {aligned_fasta_path}")
+    seqs = [str(r.seq) for r in records]
+    L = len(seqs[0])
+    num_sequences = len(seqs)
+    keep = np.ones(L, dtype=bool)
+    gap_chars = {"-", "."}
+    for i in range(L):
+        gap_count = sum(1 for s in seqs if s[i] in gap_chars)
+        if num_sequences > 0 and (gap_count / num_sequences) >= max_gap_fraction:
+            keep[i] = False
+    return keep
+
+def _write_fasta_with_column_mask(
+    input_fasta_path: str,
+    output_fasta_path: str,
+    keep_mask: np.ndarray,
+) -> None:
+    """
+    Write sequences from input FASTA with columns filtered by keep_mask.
+    """
+    records = list(SeqIO.parse(input_fasta_path, "fasta"))
+    if len(records) == 0:
+        raise ValueError(f"No sequences found in {input_fasta_path}")
+    L = len(str(records[0].seq))
+    if keep_mask.shape[0] != L:
+        raise ValueError("keep_mask length must match alignment length")
+    with open(output_fasta_path, "w") as f:
+        for r in records:
+            s = str(r.seq)
+            filtered = "".join(ch for j, ch in enumerate(s) if keep_mask[j])
+            f.write(f">{r.id}\n{filtered}\n")
+
 
 def parse_aligned_fasta_to_indices(
     aligned_fasta_path: str,
@@ -53,6 +95,8 @@ def compute_symbol_covariances(
     alphabet: str = ALPHABET_20,
     return_probabilities: bool = False,
     dtype: np.dtype = np.float32,
+    alpha_single: float = 1.0,
+    alpha_pair: float = 1.0,
 ) -> Dict[str, np.ndarray]:
     """
     Compute SCA-style covariances for an aligned MSA over a 20-state alphabet.
@@ -89,11 +133,12 @@ def compute_symbol_covariances(
     rows, cols = np.where(known)
     one_hot[rows, cols, x[rows, cols]] = 1.0
 
-    # Single-position counts and probabilities
+    # Single-position counts and probabilities (with pseudocount smoothing)
     counts_single = one_hot.sum(axis=0).astype(np.int32)  # (L, S)
     support_single = known.sum(axis=0).astype(np.int32)  # (L,)
     with np.errstate(divide="ignore", invalid="ignore"):
-        p_single = counts_single / np.maximum(support_single[:, None], 1)
+        denom_single = (support_single[:, None].astype(np.float64) + alpha_single * len(alphabet))
+        p_single = (counts_single.astype(np.float64) + alpha_single) / np.maximum(denom_single, 1.0)
         p_single = np.where(np.isfinite(p_single), p_single, 0).astype(dtype)
 
     # Pairwise counts and support
@@ -102,12 +147,17 @@ def compute_symbol_covariances(
     support_pair = np.einsum("ni,nj->ij", known.astype(np.int32), known.astype(np.int32), optimize=True).astype(np.int32)
 
     with np.errstate(divide="ignore", invalid="ignore"):
-        p_pair = counts_pair / np.maximum(support_pair[:, :, None, None], 1)
+        denom_pair = (support_pair[:, :, None, None].astype(np.float64) + alpha_pair * (len(alphabet) ** 2))
+        p_pair = (counts_pair.astype(np.float64) + alpha_pair) / np.maximum(denom_pair, 1.0)
+        p_pair = np.where(np.isfinite(p_pair), p_pair, 0).astype(np.float64)
 
-        p_pair = np.where(np.isfinite(p_pair), p_pair, 0).astype(dtype)
+    # Pair-conditioned marginals for expected term
+    # p_i_pair[i,j,a] = sum_b p_pair[i,j,a,b], p_j_pair[i,j,b] = sum_a p_pair[i,j,a,b]
+    p_i_pair = p_pair.sum(axis=3)  # (L, L, S)
+    p_j_pair = p_pair.sum(axis=2)  # (L, L, S)
 
-    # Covariance: P_ij(a,b) - P_i(a) * P_j(b)
-    expected = p_single[:, None, :, None] * p_single[None, :, None, :]
+    # Covariance: P_ij(a,b) - P_i|pair(a) * P_j|pair(b)
+    expected = p_i_pair[:, :, :, None] * p_j_pair[:, :, None, :]
     covariance = (p_pair - expected).astype(dtype)
 
     out: Dict[str, np.ndarray] = {
@@ -136,7 +186,6 @@ def assess_correlation_preservation(
 
     For each synthetic MSA, returns metrics including:
       - 'global_r': Pearson correlation across all (i, j, a, b) entries passing support filters
-      - 'pair_r_matrix': (L, L) matrix of Pearson r per position pair across symbol entries
       - 'mean_pair_r', 'median_pair_r': summary stats of pairwise r values (ignoring NaNs)
       - 'coverage': fraction of position pairs (i, j) passing the support filter
 
@@ -179,12 +228,12 @@ def assess_correlation_preservation(
             min_i, min_j = int(min_symbol_counts[0]), int(min_symbol_counts[1])
             # Conservative filter: require that the maximum-residue count at i (and j)
             # is at least min_i (min_j) in both nat and syn.
-            def best_count(counts_per_pos: np.ndarray) -> np.ndarray:
-                return counts_per_pos.max(axis=1)
+            # def best_count(counts_per_pos: np.ndarray) -> np.ndarray:
+            #     return counts_per_pos.max(axis=1)
 
-            best_i_nat = best_count(cnt_single_nat)
+            best_i_nat = cnt_single_nat.max(axis=1)
             best_j_nat = best_i_nat  # same array, re-index per column later
-            best_i_syn = best_count(cnt_single_syn)
+            best_i_syn = cnt_single_syn.max(axis=1)
             best_j_syn = best_i_syn
 
             # Build a (L, L) mask from per-column thresholds
@@ -251,7 +300,6 @@ def assess_correlation_preservation(
 
         results[syn_path] = {
             "global_r": np.array(global_r),
-            "pair_r_matrix": pair_r,
             "mean_pair_r": np.array(np.nanmean(pair_r)),
             "median_pair_r": np.array(np.nanmedian(pair_r)),
             "coverage": np.array(coverage),
@@ -270,11 +318,39 @@ def make_aligned_filtered_fasta(fasta_path: str):
         run_hhfilter(aligned_fasta_path, filtered_fasta_path)
     return filtered_fasta_path
 
+def make_combined_aligned_fastas_without_add(natural_fasta: str, synthetic_fasta: str) -> Tuple[str, str, str]:
+    align_dir = os.path.join(os.path.dirname(synthetic_fasta), "alignments")
+    os.makedirs(align_dir, exist_ok=True)
+    concat_fasta_path = os.path.join(align_dir, f"{os.path.basename(synthetic_fasta).replace('.fasta', '')}_concat.fasta")
+    if not os.path.exists(concat_fasta_path):
+        records_natural = list(SeqIO.parse(natural_fasta, "fasta"))
+        # remove the gaps from the natural sequences
+        records_synthetic = list(SeqIO.parse(synthetic_fasta, "fasta"))
+        # combine the natural and synthetic sequences
+        records = records_natural + records_synthetic
+        # write the combined sequences to a fasta file
+        with open(concat_fasta_path, "w") as f:
+            for r in records:
+                f.write(f">{r.id}\n{r.seq.replace('-', '').replace('.', '')}\n")
+    aligned_fasta_path = os.path.join(align_dir, f"{os.path.basename(synthetic_fasta).replace('.fasta', '')}_concat_aln.fasta")
+    if not os.path.exists(aligned_fasta_path):
+        align_with_mafft(concat_fasta_path, aligned_fasta_path)
+    # Filter high-gap columns (>= 75% gaps) from the combined alignment
+
+    mask = _compute_non_gap_column_mask(aligned_fasta_path, max_gap_fraction=0.75)
+    if not np.all(mask):
+        with tempfile.NamedTemporaryFile("w", delete=False, dir=align_dir, suffix=".fasta") as tmp_f:
+            tmp_path = tmp_f.name
+        _write_fasta_with_column_mask(aligned_fasta_path, tmp_path, mask)
+        os.replace(tmp_path, aligned_fasta_path)
+
+    return aligned_fasta_path
+
 
 def make_combined_aligned_fastas(natural_fasta: str, synthetic_fasta: str) -> Tuple[str, str, str]:
     """
-    Create a combined FASTA (natural followed by synthetic), run a single MAFFT alignment,
-    then split the aligned combined MSA back into aligned natural and aligned synthetic FASTAs.
+    Keep the natural alignment fixed and add synthetic sequences using MAFFT --add,
+    then split the resulting alignment into natural and synthetic parts.
 
     Returns (natural_aligned_path, synthetic_aligned_path, combined_aligned_path).
     """
@@ -282,52 +358,65 @@ def make_combined_aligned_fastas(natural_fasta: str, synthetic_fasta: str) -> Tu
     os.makedirs(align_dir, exist_ok=True)
 
     base = os.path.basename(synthetic_fasta).replace(".fasta", "")
-    combined_fasta_path = os.path.join(align_dir, f"{base}_combined.fasta")
     combined_aln_path = os.path.join(align_dir, f"{base}_combined_aln.fasta")
     nat_aln_path = os.path.join(align_dir, f"{base}_natural_aln.fasta")
     syn_aln_path = os.path.join(align_dir, f"{base}_synthetic_aln.fasta")
 
-    # Write combined FASTA if missing and remember split index
-    if not os.path.exists(combined_fasta_path):
-        nat_records = list(SeqIO.parse(natural_fasta, "fasta"))
-        # Natural FASTAs may already be aligned; strip gap characters before combining
-        for r in nat_records:
-            # Remove common gap characters from natural sequences
-            r.seq = Seq(str(r.seq).replace("-", "").replace(".", ""))
+    # Count natural sequences for splitting
+    nat_count = sum(1 for _ in SeqIO.parse(natural_fasta, "fasta"))
 
-        syn_records = list(SeqIO.parse(synthetic_fasta, "fasta"))
-        with open(combined_fasta_path, "w") as fout:
-            SeqIO.write(nat_records + syn_records, fout, "fasta")
-        nat_count = len(nat_records)
-    else:
-        # If combined exists, derive nat_count from natural file
-        nat_count = sum(1 for _ in SeqIO.parse(natural_fasta, "fasta"))
-
-    # Align combined once
+    # Align: add synthetic to fixed natural alignment
     if not os.path.exists(combined_aln_path):
-        align_with_mafft(combined_fasta_path, combined_aln_path)
+        try:
+            threads = int(os.environ.get("MAFFT_THREADS", "12"))
+        except Exception:
+            threads = 12
+        cmd = f"mafft --thread {threads} --add {synthetic_fasta} {natural_fasta} > {combined_aln_path}"
+        subprocess.run(cmd, shell=True, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
-    # Split aligned combined into aligned natural/synthetic
-    need_split = (not os.path.exists(nat_aln_path)) or (not os.path.exists(syn_aln_path))
-    if need_split:
-        aligned_records = list(SeqIO.parse(combined_aln_path, "fasta"))
-        nat_aligned = aligned_records[:nat_count]
-        syn_aligned = aligned_records[nat_count:]
-        with open(nat_aln_path, "w") as f_nat:
-            SeqIO.write(nat_aligned, f_nat, "fasta")
-        with open(syn_aln_path, "w") as f_syn:
-            SeqIO.write(syn_aligned, f_syn, "fasta")
+    # Filter high-gap columns (>= 75% gaps) from the combined alignment before splitting
+    try:
+        mask = _compute_non_gap_column_mask(combined_aln_path, max_gap_fraction=0.75)
+        if not np.all(mask):
+            with tempfile.NamedTemporaryFile("w", delete=False, dir=align_dir, suffix=".fasta") as tmp_f:
+                tmp_path = tmp_f.name
+            _write_fasta_with_column_mask(combined_aln_path, tmp_path, mask)
+            os.replace(tmp_path, combined_aln_path)
+    except Exception:
+        # If filtering fails for any reason, proceed with the unfiltered alignment
+        pass
+
+    # Split combined (possibly filtered) alignment into aligned natural/synthetic outputs (overwrite to ensure sync)
+    aligned_records = list(SeqIO.parse(combined_aln_path, "fasta"))
+    nat_aligned = aligned_records[:nat_count]
+    syn_aligned = aligned_records[nat_count:]
+    with open(nat_aln_path, "w") as f_nat:
+        SeqIO.write(nat_aligned, f_nat, "fasta")
+    with open(syn_aln_path, "w") as f_syn:
+        SeqIO.write(syn_aligned, f_syn, "fasta")
 
     return nat_aln_path, syn_aln_path, combined_aln_path
 
+def lines_in_fasta(fasta_path: str) -> int:
+    return sum(1 for _ in SeqIO.parse(fasta_path, "fasta"))
+
+def prop_fasta_is_gaps(fasta_path: str) -> float:
+    records = list(SeqIO.parse(fasta_path, "fasta"))
+    seq_len = len(records[0].seq)
+    props_gap = [seq.count("-") / seq_len for seq in records]
+    return np.mean(props_gap)
 
 if __name__ == "__main__":
-    synthetic_fasta_pattern = "../sampling_results/profam_ec_multi_seq_clustered_c70_pid_30_with_ensemble/*.fasta"
+    # synthetic_fasta_pattern = "../sampling_results/profam_ec_multi_seq_clustered_c70_pid_30_no_ensemble/*.fasta"
+    # synthetic_fasta_pattern = "../sampling_results/profam_ec_multi_seq_clustered_c70_pid_30_no_ensemble_1200/*.fasta"
+    synthetic_fasta_pattern = "../sampling_results/poet/ec_multi_clustered_c70_pid_30_poet_1200_min_count_200_max_percent_gaps_70/*/*_samples1200_seed42.fasta"
     synthetic_fasta_paths = glob.glob(synthetic_fasta_pattern)
     synthetic_ec_nums = [os.path.basename(f).split("_cluster")[0] for f in synthetic_fasta_paths]
     natural_fasta_pattern = "../data/ec/ec_validation_dataset_clustered_c70_pid_30/alignments/*filtered.fasta"
     natural_fasta_paths = glob.glob(natural_fasta_pattern)
     natural_ec_nums = [os.path.basename(f).split("_cluster")[0] for f in natural_fasta_paths]
+    min_natural_seqs = 100
+    max_prop_gaps = 0.8
     # Keep only ECs that have synthetic generations
     all_rows = []
     natural_fasta_paths = [f for f in natural_fasta_paths if os.path.basename(f).split("_cluster")[0] in synthetic_ec_nums]
@@ -335,12 +424,20 @@ if __name__ == "__main__":
         ec_id_from_synth = os.path.basename(synthetic_fasta).split("_cluster")[0]
         matching_natural = [f for f in natural_fasta_paths if os.path.basename(f).split("_cluster")[0] == ec_id_from_synth]
         if len(matching_natural) == 0:
+            bp=1
             continue
         natural_eval_fasta = matching_natural[0]
-
+        # if lines_in_fasta(natural_eval_fasta) < min_natural_seqs:
+        #     continue
         # Build combined alignment and split into aligned natural and aligned synthetic
+        concat_aln_path = make_combined_aligned_fastas_without_add(natural_eval_fasta, synthetic_fasta)
         nat_aln_path, syn_aln_path, _combined_aln = make_combined_aligned_fastas(natural_eval_fasta, synthetic_fasta)
-
+        natural_prop_gaps = prop_fasta_is_gaps(natural_eval_fasta)
+        # if natural_prop_gaps > max_prop_gaps:
+        #     continue
+        aligned_prop_gaps_no_add = prop_fasta_is_gaps(concat_aln_path)
+        aligned_prop_gaps = prop_fasta_is_gaps(nat_aln_path)
+        print(f"Natural prop gaps: {round(natural_prop_gaps, 2)}, Aligned prop gaps: {round(aligned_prop_gaps, 2)}, Aligned prop gaps no add: {round(aligned_prop_gaps_no_add, 2)}")
         # Compute covariance correlations on synchronized columns
         results = assess_correlation_preservation(nat_aln_path, [syn_aln_path])
         for k, v in results.items():
@@ -352,4 +449,8 @@ if __name__ == "__main__":
             new_row.update(v)
         all_rows.append(new_row)
         df = pd.DataFrame(all_rows)
-        df.to_csv("../sampling_results/profam_ec_multi_seq_clustered_c70_pid_30_with_ensemble/covariance_analysis.csv", index=False)
+        if "poet" in synthetic_fasta:
+            csv_save_dir = os.path.dirname(os.path.dirname(synthetic_fasta))
+        else:
+            csv_save_dir = os.path.dirname(synthetic_fasta)
+        df.to_csv(f"{csv_save_dir}/covariance_analysis.csv", index=False)

@@ -5,7 +5,7 @@
 #$ -l gpu_type=(a40|a10|a100|a100_80)
 #$ -l h_rt=47:55:30
 #$ -S /bin/bash
-#$ -N ECclustSingle
+#$ -N ECclustSingle1200
 #$ -P cath
 #$ -o /SAN/orengolab/cath_plm/ProFam/qsub_logs/
 #$ -wd /SAN/orengolab/cath_plm/ProFam/profam
@@ -22,13 +22,13 @@ ROOT_DIR='/SAN/orengolab/cath_plm/ProFam/profam'
 cd $ROOT_DIR
 export PYTHONPATH=$PYTHONPATH:$ROOT_DIR
 python ${ROOT_DIR}/scripts/sample_sequences_from_checkpoint_model.py \
---glob "../data/ec/ec_validation_dataset_clustered_c70_pid_30/alignments/*_cluster_aln.filtered.fasta" \
---save_dir ../sampling_results/profam_ec_multi_seq_clustered_c70_pid_30_no_ensemble \
+--glob "../data/ec/ec_validation_dataset_clustered_c70_pid_30/alignments/min_count_200_max_percent_gaps_70/*_cluster_aln.filtered.fasta" \
+--save_dir ../sampling_results/profam_ec_multi_seq_clustered_c70_pid_30_no_ensemble_1200 \
 --sampler single \
---num_samples 100 \
+--num_samples 1200 \
 --task_index $(($SGE_TASK_ID - 1)) \
 --minimum_sequence_identity 0 \
 --num_tasks 10 \
---maximum_retries 0 \
+--maximum_retries 5
 
 date
