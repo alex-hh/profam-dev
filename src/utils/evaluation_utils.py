@@ -10,7 +10,6 @@ from Bio import AlignIO
 from Bio import SeqIO
 from Bio import pairwise2
 import os
-import logomaker
 import numpy as np
 import matplotlib.pyplot as plt  # noqa: F401
 import pandas as pd

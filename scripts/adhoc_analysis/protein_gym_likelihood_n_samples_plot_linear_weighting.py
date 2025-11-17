@@ -74,7 +74,7 @@ if __name__ == "__main__":
     # save_dir = "plots_for_paper/INDELS_gym_spearman_by_n_samples_and_likelihood_abyoeovl_poet_msa_diversity_weighting_only"
 
     os.makedirs(save_dir, exist_ok=True)
-    target_scores = [-1.2, -1.3, -1.4]
+    target_scores = [-1.3]
     for target_score in target_scores:
         print(f"Found {len(npz_files)} npz files")
         results_rows = []

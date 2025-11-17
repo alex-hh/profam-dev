@@ -4,7 +4,6 @@ import pickle
 from pathlib import Path
 from typing import Callable, Literal, Optional, Union, Sequence
 from dataclasses import dataclass
-
 import numba as nb
 import numpy as np
 import torch

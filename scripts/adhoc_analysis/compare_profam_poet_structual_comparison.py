@@ -12,12 +12,16 @@ mpl.rcParams['font.serif'] = ['Times New Roman', 'Times', 'DejaVu Serif', 'serif
 mpl.rcParams['mathtext.fontset'] = 'stix'  # For math text compatibility with Times
 
 colors = {"ProFam": "#1f77b4", "PoET": "#2ca02c", "Random": "#808080"}
-profam_csv = "../sampling_results/colabfold_outputs/profam_structural_evaluation.csv"
+# profam_csv = "../sampling_results/colabfold_outputs/profam_structural_evaluation.csv"
 
 # poet_csv = "../sampling_results/colabfold_outputs/poet_structural_eval/poet_structural_evaluation.csv"
 # profam_csv = "../sampling_results/colabfold_outputs/foldseek_combined_val_test_2025_09_17_seq_sim_lt_0p5/structural_evaluation.csv"
 # poet_csv = "../sampling_results/poet/poet_colabfold_outputs_seq_sim_lt_0p5/structural_evaluation.csv"
+# random_csv = "../sampling_results/randomly_mutated_sequences/random_colabfold_outputs/random_structural_evaluation.csv"
+profam_csv_single = "../sampling_results/colabfold_outputs/foldseek_combined_val_test_poet_exact_prompts_no_ensemble_2025_10_01//structural_evaluation.csv"
+poet_csv = "../sampling_results/colabfold_outputs/poet_structural_eval/poet_structural_evaluation.csv"
 random_csv = "../sampling_results/randomly_mutated_sequences/random_colabfold_outputs/random_structural_evaluation.csv"
+profam_csv = "/mnt/disk2/cath_plm/sampling_results/colabfold_outputs/profam_structural_evaluation.csv"
 
 
 
@@ -151,7 +155,7 @@ def barplot_prop_with_good_tm_score(
     plt.tight_layout()
 
     if save_path is None:
-        save_path = f"plots_for_paper/prop_good_tm_seq_lt_{seq_threshold}_tm_ge_{tm_threshold}.png"
+        save_path = f"plots_for_paper/prop_good_tm_seq_lt_{seq_threshold}_tm_ge_{tm_threshold}_25_11_15.png"
     plt.savefig(save_path)
     plt.close()
 
@@ -167,16 +171,34 @@ def make_structure_sequence_similarity_plots(
     save_name: str = "",
 ):
     structure_metrics = ["tm_max", "lddt_max", "mean_plddt"]
-
-    colors = {
-        "profam_ensemble": "#1f77b4",  # blue
-        "profam_single": "#ff7f0e",    # orange
-        "poet": "#2ca02c",            # green
-        "random": "#808080",          # gray
+    y_axis_label = {
+        "tm_max": "Max TM-score to family structure",
+        "lddt_max": "Max LDDT to family structure",
+        "mean_plddt": "Max mean pLDDT to family structure",
     }
+    # Harmonize with global palette; use more contrasted blue/green
+    colors = {
+        "profam_ensemble": "#0072B2",  # blue (contrasted)
+        "profam_single": "#ff7f0e",    # orange
+        "poet": "#009E73",             # green (contrasted)
+        "random": "#808080",           # gray
+    }
+    # Distinct marker shapes per method
+    markers = {
+        "profam_ensemble": "o",  # circle
+        "profam_single": "^",    # triangle
+        "poet": "s",             # square
+        "random": "D",           # diamond
+    }
+    # Scales for readability
+    marker_size = 120
+    line_width = 8
+    label_fontsize = 26
+    tick_fontsize = 22
+    legend_fontsize = 26
 
     for structure_metric in structure_metrics:
-        plt.figure()
+        plt.figure(figsize=(11, 8), dpi=350)
 
         # ProFam ensemble
         if plot_ensemble:
@@ -186,10 +208,24 @@ def make_structure_sequence_similarity_plots(
             print(f"ProFam ensemble: {len(x[mask])} points")
             x_valid, y_valid = x[mask], y[mask]
             if x_valid.size > 0:
-                plt.scatter(x_valid, y_valid, s=12, alpha=0.5, label="ProFam ensemble", color=colors["profam_ensemble"], edgecolors="none")
+                plt.scatter(
+                    x_valid,
+                    y_valid,
+                    s=marker_size,
+                    alpha=0.5,
+                    label="ProFam ensemble",
+                    color=colors["profam_ensemble"],
+                    marker=markers["profam_ensemble"],
+                    edgecolors="none",
+                )
                 try:
                     smoothed = lowess(y_valid, x_valid, frac=0.6, return_sorted=True)
-                    plt.plot(smoothed[:, 0], smoothed[:, 1], color=colors["profam_ensemble"], linewidth=2)
+                    plt.plot(
+                        smoothed[:, 0],
+                        smoothed[:, 1],
+                        color=colors["profam_ensemble"],
+                        linewidth=line_width,
+                    )
                 except Exception:
                     pass
 
@@ -201,10 +237,24 @@ def make_structure_sequence_similarity_plots(
             print(f"ProFam single: {len(x[mask])} points")
             x_valid, y_valid = x[mask], y[mask]
             if x_valid.size > 0:
-                plt.scatter(x_valid, y_valid, s=12, alpha=0.5, label="ProFam single", color=colors["profam_single"], edgecolors="none")
+                plt.scatter(
+                    x_valid,
+                    y_valid,
+                    s=marker_size,
+                    alpha=0.5,
+                    label="ProFam single",
+                    color=colors["profam_single"],
+                    marker=markers["profam_single"],
+                    edgecolors="none",
+                )
                 try:
                     smoothed = lowess(y_valid, x_valid, frac=0.6, return_sorted=True)
-                    plt.plot(smoothed[:, 0], smoothed[:, 1], color=colors["profam_single"], linewidth=2)
+                    plt.plot(
+                        smoothed[:, 0],
+                        smoothed[:, 1],
+                        color=colors["profam_single"],
+                        linewidth=line_width,
+                    )
                 except Exception:
                     pass
 
@@ -216,10 +266,24 @@ def make_structure_sequence_similarity_plots(
             print(f"PoET: {len(x[mask])} points")
             x_valid, y_valid = x[mask], y[mask]
             if x_valid.size > 0:
-                plt.scatter(x_valid, y_valid, s=12, alpha=0.5, label="PoET", color=colors["poet"], edgecolors="none")
+                plt.scatter(
+                    x_valid,
+                    y_valid,
+                    s=marker_size,
+                    alpha=0.5,
+                    label="PoET",
+                    color=colors["poet"],
+                    marker=markers["poet"],
+                    edgecolors="none",
+                )
                 try:
                     smoothed = lowess(y_valid, x_valid, frac=0.6, return_sorted=True)
-                    plt.plot(smoothed[:, 0], smoothed[:, 1], color=colors["poet"], linewidth=2)
+                    plt.plot(
+                        smoothed[:, 0],
+                        smoothed[:, 1],
+                        color=colors["poet"],
+                        linewidth=line_width,
+                    )
                 except Exception:
                     pass
 
@@ -231,16 +295,33 @@ def make_structure_sequence_similarity_plots(
             print(f"Random: {len(x[mask])} points")
             x_valid, y_valid = x[mask], y[mask]
             if x_valid.size > 0:
-                plt.scatter(x_valid, y_valid, s=12, alpha=0.5, label="Random", color=colors["random"], edgecolors="none")
+                plt.scatter(
+                    x_valid,
+                    y_valid,
+                    s=marker_size,
+                    alpha=0.5,
+                    label="Random",
+                    color=colors["random"],
+                    marker=markers["random"],
+                    edgecolors="none",
+                )
                 try:
                     smoothed = lowess(y_valid, x_valid, frac=0.6, return_sorted=True)
-                    plt.plot(smoothed[:, 0], smoothed[:, 1], color=colors["random"], linewidth=2)
+                    plt.plot(
+                        smoothed[:, 0],
+                        smoothed[:, 1],
+                        color=colors["random"],
+                        linewidth=line_width,
+                    )
                 except Exception:
                     pass
 
-        plt.xlabel("Max sequence identity prompt")
-        plt.ylabel(structure_metric)
-        plt.legend(frameon=False)
+        plt.xlabel("Max sequence identity prompt", fontsize=label_fontsize)
+        plt.ylabel(y_axis_label[structure_metric], fontsize=label_fontsize)
+        plt.xticks(fontsize=tick_fontsize)
+        plt.yticks(fontsize=tick_fontsize)
+        plt.legend(frameon=False, fontsize=legend_fontsize)
+        plt.xlim(-0.03, 1.05)
         plt.tight_layout()
         figname = "structure_sequence_similarity"
         if plot_ensemble:
@@ -251,21 +332,22 @@ def make_structure_sequence_similarity_plots(
             figname += "_poet"
         if plot_random:
             figname += "_random"
-        plt.savefig(f"plots_for_paper/{figname}_{structure_metric}_{save_name}.png")
+        plt.savefig(f"plots_for_paper/{figname}_{structure_metric}_{save_name}.png", dpi=350, bbox_inches='tight')
         plt.close()
 
 
 
-entropy_correlation_density_plots()
-make_structure_sequence_similarity_plots(
-    profam_ensemble_df = profam_df, 
-    profam_single_df = None, 
-    poet_df = poet_df, 
-    random_df = random_df, 
-    plot_ensemble=True, 
-    plot_single=False, 
-    plot_poet=True, 
-    plot_random=True,
-    save_name="foldseek_combined_val_test_2025_09_17_seq_sim_lt_0p5",
-)
-barplot_prop_with_good_tm_score(profam_df, poet_df, random_df, seq_threshold=0.4, tm_threshold=0.5, include_ci=True, save_path="plots_for_paper/prop_good_tm_seq_lt_0.4_tm_ge_0.5.png")
+
+# entropy_correlation_density_plots()
+# make_structure_sequence_similarity_plots(
+#     profam_ensemble_df = profam_df[profam_df.generated_pdb.str.contains("ensemble")], 
+#     profam_single_df = profam_df[profam_df.generated_pdb.str.contains("single")], 
+#     poet_df = poet_df, 
+#     random_df = random_df, 
+#     plot_ensemble=True, 
+#     plot_single=True, 
+#     plot_poet=True, 
+#     plot_random=True,
+#     save_name="foldseek_combined_val_test_2025_11_15",
+# )
+barplot_prop_with_good_tm_score(profam_df, poet_df, random_df, seq_threshold=0.5, tm_threshold=0.5, include_ci=True, save_path="plots_for_paper/prop_good_tm_seq_lt_0.4_tm_ge_0.5.png")

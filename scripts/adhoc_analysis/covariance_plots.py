@@ -47,7 +47,7 @@ def plot_histogram(profam_vals: np.ndarray, poet_vals: np.ndarray, target_column
             alpha=0.35,
             edgecolor=None,
         )
-    if poet_vals.size > 0:
+    if poet_vals is not None and poet_vals.size > 0:
         sns.histplot(
             poet_vals,
             bins=8,
@@ -75,7 +75,7 @@ def plot_histogram(profam_vals: np.ndarray, poet_vals: np.ndarray, target_column
                 fontsize=13,
                 fontfamily="serif",
             )
-    if poet_vals.size > 0:
+    if poet_vals is not None and poet_vals.size > 0:
         poet_mean = float(np.mean(poet_vals))
         if np.isfinite(poet_mean):
             ax.axvline(poet_mean, color=COLORS["PoET"], linestyle="--", linewidth=1.5, alpha=0.9)
@@ -143,12 +143,18 @@ def plot_bar_with_mean_ci(profam_vals: np.ndarray, poet_vals: np.ndarray, target
 if __name__ == "__main__":
     profam_csv_path = "../sampling_results/profam_ec_multi_seq_clustered_c70_pid_30_no_ensemble_1200/covariance_analysis.csv"
     poet_csv_path = "../sampling_results/poet/ec_multi_clustered_c70_pid_30_poet_1200_min_count_200_max_percent_gaps_70/covariance_analysis.csv"
+
+    profam_csv_path = "/mnt/disk2/cath_plm/sampling_results/foldseek_combined_val_test_single_seq_synthetic_msa_2025_11_13/covariance_analysis.csv"
+    poet_csv_path = None
+
     target_column = "global_r"
-    save_dir = "plots_for_paper"
+    save_dir = "plots_for_paper/profam_foldseek_128_held_out_single_seq_synthetic_msa"
 
     profam_vals = load_numeric_series(profam_csv_path, target_column)
-    poet_vals = load_numeric_series(poet_csv_path, target_column)
-
-    print(f"Loaded {profam_vals.size} ProFam values and {poet_vals.size} PoET values for '{target_column}'.")
+    poet_vals = None if poet_csv_path is None else load_numeric_series(poet_csv_path, target_column)
+    if poet_vals is not None:
+        print(f"Loaded {profam_vals.size} ProFam values and {poet_vals.size} PoET values for '{target_column}'.")
+    else:
+        print(f"Loaded {profam_vals.size} ProFam values for '{target_column}'.")
     plot_histogram(profam_vals, poet_vals, target_column, save_dir)
-    plot_bar_with_mean_ci(profam_vals, poet_vals, target_column, save_dir)
+    # plot_bar_with_mean_ci(profam_vals, poet_vals, target_column, save_dir)
