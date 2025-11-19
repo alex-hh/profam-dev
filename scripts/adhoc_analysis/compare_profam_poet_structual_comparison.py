@@ -11,10 +11,15 @@ mpl.rcParams['font.family'] = 'serif'
 mpl.rcParams['font.serif'] = ['Times New Roman', 'Times', 'DejaVu Serif', 'serif']
 mpl.rcParams['mathtext.fontset'] = 'stix'  # For math text compatibility with Times
 
-colors = {"ProFam": "#1f77b4", "PoET": "#2ca02c", "Random": "#808080"}
-# profam_csv = "../sampling_results/colabfold_outputs/profam_structural_evaluation.csv"
+colors = {
+    # Use more contrasted blue/green while keeping hue family
+    "ProFam": "#0072B2",  # deeper, more saturated blue
+    "PoET": "#009E73",    # distinct, colorblind-friendly green
+    "Random": "#808080",  # gray
+}
+profam_csv = "../sampling_results/colabfold_outputs/profam_structural_evaluation.csv"
 
-# poet_csv = "../sampling_results/colabfold_outputs/poet_structural_eval/poet_structural_evaluation.csv"
+poet_csv = "../sampling_results/colabfold_outputs/poet_structural_eval/poet_structural_evaluation.csv"
 # profam_csv = "../sampling_results/colabfold_outputs/foldseek_combined_val_test_2025_09_17_seq_sim_lt_0p5/structural_evaluation.csv"
 # poet_csv = "../sampling_results/poet/poet_colabfold_outputs_seq_sim_lt_0p5/structural_evaluation.csv"
 # random_csv = "../sampling_results/randomly_mutated_sequences/random_colabfold_outputs/random_structural_evaluation.csv"
@@ -147,16 +152,18 @@ def barplot_prop_with_good_tm_score(
     else:
         yerr = None
 
-    plt.figure()
+    plt.figure(figsize=(10, 7), dpi=350)
     plt.bar(labels, props, color=bar_colors, yerr=yerr, capsize=4)
     plt.ylim(0, 0.55)
-    plt.ylabel(f"Proportion with TM-score ≥ {tm_threshold}")
-    plt.title(f"Proportion of good TM-score (seq id < {seq_threshold})")
+    plt.ylabel(f"Proportion with TM-score ≥ {tm_threshold}", fontsize=16)
+    plt.title(f"Proportion of good TM-score (seq id < {seq_threshold})", fontsize=18)
+    plt.xticks(fontsize=14)
+    plt.yticks(fontsize=14)
     plt.tight_layout()
 
     if save_path is None:
-        save_path = f"plots_for_paper/prop_good_tm_seq_lt_{seq_threshold}_tm_ge_{tm_threshold}_25_11_15.png"
-    plt.savefig(save_path)
+        save_path = f"plots_for_paper/prop_good_tm_seq_lt_{seq_threshold}_tm_ge_{tm_threshold}.png"
+    plt.savefig(save_path, dpi=350, bbox_inches='tight')
     plt.close()
 
 def make_structure_sequence_similarity_plots(
@@ -174,7 +181,7 @@ def make_structure_sequence_similarity_plots(
     y_axis_label = {
         "tm_max": "Max TM-score to family structure",
         "lddt_max": "Max LDDT to family structure",
-        "mean_plddt": "Max mean pLDDT to family structure",
+        "mean_plddt": "Mean pLDDT (per-residue)",
     }
     # Harmonize with global palette; use more contrasted blue/green
     colors = {
@@ -337,17 +344,16 @@ def make_structure_sequence_similarity_plots(
 
 
 
-
 # entropy_correlation_density_plots()
-# make_structure_sequence_similarity_plots(
-#     profam_ensemble_df = profam_df[profam_df.generated_pdb.str.contains("ensemble")], 
-#     profam_single_df = profam_df[profam_df.generated_pdb.str.contains("single")], 
-#     poet_df = poet_df, 
-#     random_df = random_df, 
-#     plot_ensemble=True, 
-#     plot_single=True, 
-#     plot_poet=True, 
-#     plot_random=True,
-#     save_name="foldseek_combined_val_test_2025_11_15",
-# )
-barplot_prop_with_good_tm_score(profam_df, poet_df, random_df, seq_threshold=0.5, tm_threshold=0.5, include_ci=True, save_path="plots_for_paper/prop_good_tm_seq_lt_0.4_tm_ge_0.5.png")
+make_structure_sequence_similarity_plots(
+    profam_ensemble_df = profam_df[profam_df.generated_pdb.str.contains("ensemble")], 
+    profam_single_df = profam_df[profam_df.generated_pdb.str.contains("single")], 
+    poet_df = poet_df, 
+    random_df = random_df, 
+    plot_ensemble=True, 
+    plot_single=True, 
+    plot_poet=True, 
+    plot_random=True,
+    save_name="foldseek_combined_val_test_2025_11_15",
+)
+barplot_prop_with_good_tm_score(profam_df, poet_df, random_df, seq_threshold=0.4, tm_threshold=0.5, include_ci=True, save_path="plots_for_paper/prop_good_tm_seq_lt_0.4_tm_ge_0.5.png")

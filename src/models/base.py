@@ -83,7 +83,7 @@ class BaseLitModule(LightningModule):
         override_optimizer_on_load: bool = False,  # if True overwrite lr params from checkpoint w config params
         ignore_index: int = -100,
         gym_results_save_dir = None,
-        resample_downweighter: float = 0.6,
+        resample_downweighter: float = 1.0,
     ) -> None:
         super().__init__()
         self.model = model
@@ -527,7 +527,7 @@ class BaseFamilyLitModule(BaseLitModule):
         max_tokens: int = 8192,
         gym_subsamples_per_n: int = 5,
         gym_results_save_dir = None,
-        resample_downweighter: float = 0.6,
+        resample_downweighter: float = 1.0,
     ):
         super().__init__(
             model,
@@ -1474,7 +1474,7 @@ class BaseFamilyLitModule(BaseLitModule):
         coverage_multiplier: float = 1.0,
         seq_sim_multiplier: float = 1.0,
         precomputed_multiplier: float = 1.0,
-        resample_downweighter: float = 0.6
+        resample_downweighter: float = 1.0
     ):
         """
         re-implementation of v4 to fix bugs
@@ -1585,13 +1585,6 @@ class BaseFamilyLitModule(BaseLitModule):
                     if n_opt == 0 and 0 in n_seqs_list:
                         n_opt = int(random.choice(vals_in_range))
                     idxs = rng_np.choice(np.arange(total_seqs), size=min(n_opt, total_seqs), replace=False, p=weights).tolist()
-                    # Downweight the probability of re-sampling chosen indices and renormalise
-                    weights[idxs] *= resample_downweighter
-                    w_sum = weights.sum()
-                    if w_sum > 0:
-                        weights /= w_sum
-                    else:
-                        weights[:] = 1.0 / len(weights)
                     rng.shuffle(idxs)
                     tok_cnt = sum(seq_lengths[i] for i in idxs)
                     if tok_cnt + completion_length <= self.max_tokens:
@@ -1820,13 +1813,6 @@ class BaseFamilyLitModule(BaseLitModule):
                     if n_opt == 0 and 0 in n_seqs_list:
                         n_opt = int(random.choice(vals_in_range))
                     idxs = rng_np.choice(np.arange(total_seqs), size=min(n_opt, total_seqs), replace=False, p=weights).tolist()
-                    # Downweight the probability of re-sampling chosen indices and renormalise
-                    weights[idxs] *= self.resample_downweighter
-                    w_sum = weights.sum()
-                    if w_sum > 0:
-                        weights /= w_sum
-                    else:
-                        weights[:] = 1.0 / len(weights)
                     rng.shuffle(idxs)
                     tok_cnt = sum(seq_lengths[i] for i in idxs)
                     if tok_cnt + completion_length <= self.max_tokens:
