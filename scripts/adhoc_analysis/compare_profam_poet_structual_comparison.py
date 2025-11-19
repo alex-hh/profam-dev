@@ -354,6 +354,6 @@ make_structure_sequence_similarity_plots(
     plot_single=True, 
     plot_poet=True, 
     plot_random=True,
-    save_name="foldseek_combined_val_test_2025_11_15",
+    save_name="foldseek_combined_val_test_2025_11_19",
 )
 barplot_prop_with_good_tm_score(profam_df, poet_df, random_df, seq_threshold=0.4, tm_threshold=0.5, include_ci=True, save_path="plots_for_paper/prop_good_tm_seq_lt_0.4_tm_ge_0.5.png")
