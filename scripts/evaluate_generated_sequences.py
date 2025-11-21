@@ -31,7 +31,7 @@ def evaluate_generated_sequences(
     for generated_fasta in fasta_paths:
         split  = "val" if "val" in generated_fasta else "test"
         fname = os.path.basename(generated_fasta).replace("_generated.fasta", ".fasta")
-        prompt_fasta = glob.glob(f"../data/val_test_v2_fastas/foldseek/*/{fname}")[0]
+        prompt_fasta = glob.glob(f"../data/val_test_v2_fastas/foldseek/combined_val_test/{fname.split('.')[0]}*")[0]
         if not os.path.exists(prompt_fasta):
             print(f"Prompt FASTA not found for {generated_fasta}")
             continue
@@ -217,7 +217,7 @@ if __name__ == "__main__":
     # generated_fasta_pattern = "../sampling_results/foldseek_*/*/*.fasta",
     # sequence_only_csv_save_path = "../sampling_results/profam_sequence_only_evaluation.csv",
     # generated_fasta_pattern = "../sampling_results/foldseek_combined_val_test_2025_09_17/*.fasta"
-    evaluate_generated_sequences_poet_on_ec_single_sequence()
+    # evaluate_generated_sequences_poet_on_ec_single_sequence()
     # evaluate_generated_sequences_profam_on_ec_single_sequence()
     # evaluate_generated_sequences_profam_on_ec_multi_sequence()
     # evaluate_generated_sequences_poet_on_ec_clustered_multi_sequence()
@@ -228,7 +228,9 @@ if __name__ == "__main__":
     generated_pdb_pattern = "../sampling_results/colabfold_outputs/foldseek_combined_val_test_poet_exact_prompts_no_ensemble_2025_10_01/*/*.pdb"
     structural_csv = "/".join(generated_pdb_pattern.split("/")[:-2]) + "/structural_evaluation.csv"
     # # structural_csv = "../sampling_results/colabfold_outputs/foldseek_combined_val_test_2025_09_17_seq_sim_lt_0p5/structural_evaluation.csv"
-    # # evaluate_generated_sequences(generated_fasta_pattern, sequence_only_csv_save_path)
+    generated_fasta_pattern = "../sampling_results/foldseek_combined_val_test_poet_exact_prompts_no_ensemble_2025_10_01/*.fasta"
+    sequence_only_csv_save_path = os.path.join(generated_fasta_pattern.replace("/*.fasta", ""), "sequence_only_evaluation.csv")
+    evaluate_generated_sequences(generated_fasta_pattern, sequence_only_csv_save_path)
     # # evaluate_generated_sequences_poet()
     # # generated_pdb_pattern = "../sampling_results/randomly_mutated_sequences/random_colabfold_outputs/*/*_unrelaxed_rank_001_alphafold2_ptm_model_1_seed_000.pdb"
     # # elif "/colabfold_outputs/foldseek_" in generated_pdb_pattern:
