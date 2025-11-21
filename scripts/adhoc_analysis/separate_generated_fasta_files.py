@@ -38,9 +38,9 @@ import pandas as pd
 # output_dir = "../sampling_results/poet/poet_foldseek_combined_val_test_single_colabfold_fastas_seq_sim_lt_0p5"
 # pattern = "../sampling_results/foldseek_combined_val_test_no_ensemble_2025_10_01/*.fasta"
 pattern = "../sampling_results/foldseek_combined_val_test_poet_exact_prompts_no_ensemble_2025_10_01/*.fasta"
-output_dir = f"{os.path.dirname(pattern)}/median_only"
+output_dir = f"{os.path.dirname(pattern)}/seq_id_lt_0p5_median_only"
 
-seq_sim_upper_bound = None
+seq_sim_upper_bound = 0.5
 os.makedirs(output_dir, exist_ok=True)
 fasta_paths = glob.glob(pattern)
 print(f"Found {len(fasta_paths)} fasta files")
@@ -70,4 +70,7 @@ for fasta_path in fasta_paths:
     median_record.name = f"{fasta_name}_median"
     median_record.description = f"{fasta_name}_median"
     output_path = os.path.join(output_dir, f"{fasta_name}_median.fasta")
-    SeqIO.write(median_record, output_path, "fasta")
+    if not os.path.exists(output_path):
+        SeqIO.write(median_record, output_path, "fasta")
+    else:
+        print(f"Median record already exists for {fasta_name}")
