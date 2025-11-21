@@ -87,7 +87,7 @@ sed -n "${START_LINE},${END_LINE}p" "$LIST_FILE" | while IFS= read -r REL_FASTA_
   else
     INPUT_PATH="$FASTAPATH"
   fi
-  colabfold_batch "$INPUT_PATH" "$OUTPUT_DIR" --msa-mode single_sequence
+  colabfold_batch "$INPUT_PATH" "$OUTPUT_DIR"
 done
 echo
 echo ${runstart}

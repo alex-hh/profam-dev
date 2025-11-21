@@ -71,7 +71,7 @@ sed -n "${START_LINE},${END_LINE}p" "$LIST_FILE" | while IFS= read -r REL_FASTA_
   echo "$FASTAPATH"
   BASENAME="$(basename "$REL_FASTA_PATH")"
   BASENAME_NOEXT="${BASENAME%%.*}"
-  OUTPUT_DIR="/SAN/orengolab/cath_plm/ProFam/sampling_results/colabfold_outputs/foldseek_combined_val_test_no_ensemble_poet_exact_prompts_seq_sim_lt_0p5/${BASENAME_NOEXT}"
+  OUTPUT_DIR="/SAN/orengolab/cath_plm/ProFam/sampling_results/foldseek_combined_val_test_poet_exact_prompts_no_ensemble_2025_10_01/seq_id_lt_0p5_median_only/colabfold_outputs/${BASENAME_NOEXT}"
   echo "$OUTPUT_DIR"
   mkdir -p "$OUTPUT_DIR"
   # Skip if expected output PDB already exists
@@ -87,7 +87,7 @@ sed -n "${START_LINE},${END_LINE}p" "$LIST_FILE" | while IFS= read -r REL_FASTA_
   else
     INPUT_PATH="$FASTAPATH"
   fi
-  colabfold_batch "$INPUT_PATH" "$OUTPUT_DIR" --msa-mode single_sequence
+  colabfold_batch "$INPUT_PATH" "$OUTPUT_DIR"
 done
 echo
 echo ${runstart}
