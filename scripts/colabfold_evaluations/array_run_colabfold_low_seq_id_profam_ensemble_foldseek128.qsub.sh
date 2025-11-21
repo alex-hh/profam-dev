@@ -71,7 +71,7 @@ sed -n "${START_LINE},${END_LINE}p" "$LIST_FILE" | while IFS= read -r REL_FASTA_
   echo "$FASTAPATH"
   BASENAME="$(basename "$REL_FASTA_PATH")"
   BASENAME_NOEXT="${BASENAME%%.*}"
-  OUTPUT_DIR="/SAN/orengolab/cath_plm/ProFam/sampling_results/colabfold_outputs/foldseek_combined_val_test_ensemble8_single_colabfold_fastas_seq_sim_lt_0p5/${BASENAME_NOEXT}"
+  OUTPUT_DIR="/SAN/orengolab/cath_plm/ProFam/sampling_results/foldseek_combined_val_test_ensemble8_single_colabfold_fastas_seq_sim_lt_0p5/colabfold_outputs/${BASENAME_NOEXT}"
   echo "$OUTPUT_DIR"
   mkdir -p "$OUTPUT_DIR"
   # Skip if expected output PDB already exists
