@@ -2,8 +2,8 @@ import glob
 import os
 from Bio import SeqIO
 
-input_dir = "../data/val_test_v2_fastas/foldseek/combined_val_test/"
-output_dir = "/mnt/disk2/cath_plm/data/val_test_v2_fastas/foldseek/combined_val_test/single_seq_fastas"
+input_dir = "../data/ec/ec_validation_dataset_clustered_c70_pid_30/alignments/min_count_200_max_percent_gaps_70"
+output_dir = "../data/ec/ec_validation_dataset_clustered_c70_pid_30/alignments/min_count_200_max_percent_gaps_70/single_seq_fastas"
 fasta_paths = glob.glob(os.path.join(input_dir, "*.fasta"))
 for fasta_path in fasta_paths:
     output_fasta_path = os.path.join(output_dir, os.path.basename(fasta_path))
