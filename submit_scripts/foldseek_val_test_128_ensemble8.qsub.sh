@@ -22,11 +22,11 @@ ROOT_DIR='/SAN/orengolab/cath_plm/ProFam/profam'
 cd $ROOT_DIR
 export PYTHONPATH=$PYTHONPATH:$ROOT_DIR
 python ${ROOT_DIR}/scripts/sample_sequences_from_checkpoint_model.py \
---glob "/SAN/orengolab/cath_plm/ProFam/CASP15/casp15.targets.TS-domains.public_12.20.2022/*.fasta" \
---save_dir /SAN/orengolab/cath_plm/ProFam/CASP15/ProFam_synthetic_msas_domains_600 \
+--glob "/SAN/orengolab/cath_plm/ProFam/data/val_test_v2_fastas/foldseek/combined_val_test/*.fasta" \
+--save_dir /SAN/orengolab/cath_plm/ProFam/sampling_results/profam_foldseek128_ensemble8_25_11_22 \
 --sampler ensemble \
 --num_prompts_in_ensemble 8 \
---num_samples 50 \
+--num_samples 20 \
 --task_index $(($SGE_TASK_ID - 1)) \
 --num_tasks 9
 
