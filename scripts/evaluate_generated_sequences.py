@@ -226,10 +226,12 @@ if __name__ == "__main__":
     # generated_pdb_pattern = "../sampling_results/colabfold_outputs/foldseek_combined_val_test_2025_09_17_seq_sim_lt_0p5/*/*.pdb"
     # generated_pdb_pattern = "../sampling_results/poet/poet_colabfold_outputs_seq_sim_lt_0p5/*/*unrelaxed_rank_001_alphafold2_ptm_model_1_seed_000.pdb"
     # generated_pdb_pattern = "../sampling_results/colabfold_outputs/foldseek_combined_val_test_poet_exact_prompts_no_ensemble_2025_10_01/*/*.pdb"
-    generated_pdb_pattern = "../sampling_results/colabfold_outputs/foldseek_combined_val_test_ensemble8_single_colabfold_fastas_seq_sim_lt_0p5/*/*rank_001*.pdb"
-    structural_csv = "/".join(generated_pdb_pattern.split("/")[:-2]) + "/structural_evaluation.csv"
+    # generated_pdb_pattern = "../sampling_results/foldseek_combined_val_test_ensemble8_single_colabfold_fastas_seq_sim_lt_0p5/colabfold_outputs/*/*rank_001*.pdb"
+    # generated_pdb_pattern = "../sampling_results/foldseek_combined_val_test_poet_exact_prompts_no_ensemble_2025_10_01/seq_id_lt_0p5_median_only/colabfold_outputs/*/*rank_001*.pdb"
+    # structural_csv = "/".join(generated_pdb_pattern.split("/")[:-2]) + "/structural_evaluation.csv"
     # # structural_csv = "../sampling_results/colabfold_outputs/foldseek_combined_val_test_2025_09_17_seq_sim_lt_0p5/structural_evaluation.csv"
-    generated_fasta_pattern = "../sampling_results/foldseek_combined_val_test_poet_exact_prompts_no_ensemble_2025_10_01/*.fasta"
+    # generated_fasta_pattern = "../sampling_results/foldseek_combined_val_test_poet_exact_prompts_no_ensemble_2025_10_01/*.fasta"
+    generated_fasta_pattern = "../sampling_results/profam_foldseek128_ensemble8_25_11_22/*.fasta"
     sequence_only_csv_save_path = os.path.join(generated_fasta_pattern.replace("/*.fasta", ""), "sequence_only_evaluation.csv")
     evaluate_generated_sequences(generated_fasta_pattern, sequence_only_csv_save_path)
     # # evaluate_generated_sequences_poet()
