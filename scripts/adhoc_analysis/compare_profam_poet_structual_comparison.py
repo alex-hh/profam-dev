@@ -17,21 +17,27 @@ colors = {
     "PoET": "#009E73",    # distinct, colorblind-friendly green
     "Random": "#808080",  # gray
 }
-profam_csv = "../sampling_results/colabfold_outputs/profam_structural_evaluation.csv"
+# profam_csv_ensemble = "../sampling_results/colabfold_outputs/profam_structural_evaluation.csv"
 
-poet_csv = "../sampling_results/colabfold_outputs/poet_structural_eval/poet_structural_evaluation.csv"
+# poet_csv = "../sampling_results/colabfold_outputs/poet_structural_eval/poet_structural_evaluation.csv"
 # profam_csv = "../sampling_results/colabfold_outputs/foldseek_combined_val_test_2025_09_17_seq_sim_lt_0p5/structural_evaluation.csv"
-# poet_csv = "../sampling_results/poet/poet_colabfold_outputs_seq_sim_lt_0p5/structural_evaluation.csv"
+
 # random_csv = "../sampling_results/randomly_mutated_sequences/random_colabfold_outputs/random_structural_evaluation.csv"
-profam_csv_single = "../sampling_results/colabfold_outputs/foldseek_combined_val_test_poet_exact_prompts_no_ensemble_2025_10_01//structural_evaluation.csv"
-poet_csv = "../sampling_results/colabfold_outputs/poet_structural_eval/poet_structural_evaluation.csv"
+# profam_csv_single = "../sampling_results/colabfold_outputs/foldseek_combined_val_test_poet_exact_prompts_no_ensemble_2025_10_01//structural_evaluation.csv"
+# poet_csv = "../sampling_results/colabfold_outputs/poet_structural_eval/poet_structural_evaluation.csv"
+# profam_csv_ensemble = "/mnt/disk2/cath_plm/sampling_results/colabfold_outputs/profam_structural_evaluation.csv"
+poet_csv = "../sampling_results/poet/poet_colabfold_outputs_seq_sim_lt_0p5/structural_evaluation.csv"
+profam_csv_single = "../sampling_results/foldseek_combined_val_test_poet_exact_prompts_no_ensemble_2025_10_01/seq_id_lt_0p5_median_only/colabfold_outputs/structural_evaluation.csv"
+profam_csv_ensemble = "../sampling_results/foldseek_combined_val_test_ensemble8_single_colabfold_fastas_seq_sim_lt_0p5/colabfold_outputs/structural_evaluation.csv"
 random_csv = "../sampling_results/randomly_mutated_sequences/random_colabfold_outputs/random_structural_evaluation.csv"
-profam_csv = "/mnt/disk2/cath_plm/sampling_results/colabfold_outputs/profam_structural_evaluation.csv"
 
 
 
-profam_df = pd.read_csv(profam_csv)
-print(f"ProFam df: {profam_df.shape}")
+
+profam_df_ensemble = pd.read_csv(profam_csv_ensemble)
+profam_df_single = pd.read_csv(profam_csv_single)
+print(f"ProFam ensemble df: {profam_df_ensemble.shape}")
+print(f"ProFam single df: {profam_df_single.shape}")
 poet_df = pd.read_csv(poet_csv)
 print(f"PoET df: {poet_df.shape}")
 random_df = pd.read_csv(random_csv)
@@ -92,7 +98,8 @@ def entropy_correlation_density_plots():
     plt.close()
 
 def barplot_prop_with_good_tm_score(
-    profam_df,
+    profam_ensemble_df,
+    profam_single_df,
     poet_df,
     random_df,
     seq_threshold=0.5,
@@ -100,6 +107,17 @@ def barplot_prop_with_good_tm_score(
     include_ci=True,
     save_path=None,
 ):
+    # Match colors and font scales used in make_structure_sequence_similarity_plots
+    colors_local = {
+        "profam_ensemble": "#0072B2",  # blue (contrasted)
+        "profam_single": "#ff7f0e",    # orange
+        "poet": "#009E73",             # green (contrasted)
+        "random": "#808080",           # gray
+    }
+    label_fontsize = 26
+    tick_fontsize = 22
+    title_fontsize = 28
+
     def wilson_ci(num_success, num_total, z=1.96):
         if num_total == 0:
             return np.nan, np.nan
@@ -118,10 +136,17 @@ def barplot_prop_with_good_tm_score(
         return low, high
 
     results = []
-    for name, df in [("ProFam", profam_df), ("PoET", poet_df), ("Random", random_df)]:
+    for name, df, color_key in [
+        ("ProFam ensemble", profam_ensemble_df, "profam_ensemble"),
+        ("ProFam single", profam_single_df, "profam_single"),
+        ("PoET", poet_df, "poet"),
+        ("Random", random_df, "random"),
+    ]:
         df_filt = df.copy()
         # Filter on finite values and thresholds
-        df_filt = df_filt[np.isfinite(df_filt["seq_identity_max"]) & np.isfinite(df_filt["tm_max"])]
+        df_filt = df_filt[
+            np.isfinite(df_filt["seq_identity_max"]) & np.isfinite(df_filt["tm_max"])
+        ]
         df_filt = df_filt[df_filt.seq_identity_max < seq_threshold]
         n = len(df_filt)
         k = int((df_filt.tm_max >= tm_threshold).sum())
@@ -130,16 +155,25 @@ def barplot_prop_with_good_tm_score(
         low, high = (np.nan, np.nan)
         if include_ci and n > 0:
             low, high = wilson_ci(k, n)
-        results.append({"name": name, "prop": prop, "low": low, "high": high, "n": n, "k": k})
+        results.append(
+            {
+                "name": name,
+                "prop": prop,
+                "low": low,
+                "high": high,
+                "n": n,
+                "k": k,
+                "color_key": color_key,
+            }
+        )
 
-    # Prepare barplot
+    # Prepare horizontal barplot
     labels = [r["name"] for r in results]
     props = [r["prop"] for r in results]
-    
-    bar_colors = [colors.get(lbl, "#333333") for lbl in labels]
+    bar_colors = [colors_local[r["color_key"]] for r in results]
 
     if include_ci:
-        # yerr expects shape (2, N) for asymmetric errors
+        # xerr expects shape (2, N) for asymmetric errors
         lower_err = [
             (p - l) if (np.isfinite(p) and np.isfinite(l)) else 0.0
             for p, l in [(r["prop"], r["low"]) for r in results]
@@ -148,22 +182,33 @@ def barplot_prop_with_good_tm_score(
             (h - p) if (np.isfinite(p) and np.isfinite(h)) else 0.0
             for p, h in [(r["prop"], r["high"]) for r in results]
         ]
-        yerr = np.array([lower_err, upper_err])
+        xerr = np.array([lower_err, upper_err])
     else:
-        yerr = None
+        xerr = None
 
-    plt.figure(figsize=(10, 7), dpi=350)
-    plt.bar(labels, props, color=bar_colors, yerr=yerr, capsize=4)
-    plt.ylim(0, 0.55)
-    plt.ylabel(f"Proportion with TM-score ≥ {tm_threshold}", fontsize=16)
-    plt.title(f"Proportion of good TM-score (seq id < {seq_threshold})", fontsize=18)
-    plt.xticks(fontsize=14)
-    plt.yticks(fontsize=14)
+    y_pos = np.arange(len(labels))
+    plt.figure(figsize=(11, 8), dpi=350)
+    plt.barh(y_pos, props, color=bar_colors, xerr=xerr, capsize=4)
+    plt.xlim(0, 0.55)
+    plt.xlabel(
+        f"Proportion with TM-score ≥ {tm_threshold}",
+        fontsize=label_fontsize,
+    )
+    plt.yticks(y_pos, labels, fontsize=tick_fontsize)
+    # Ensure visual top-to-bottom order: ProFam ensemble, ProFam single, PoET, Random
+    plt.gca().invert_yaxis()
+    plt.xticks(fontsize=tick_fontsize)
+    plt.title(
+        f"Prop. with PIDE < {int(seq_threshold*100)} that have TM-score ≥ {tm_threshold}",
+        fontsize=title_fontsize,
+    )
     plt.tight_layout()
 
     if save_path is None:
-        save_path = f"plots_for_paper/prop_good_tm_seq_lt_{seq_threshold}_tm_ge_{tm_threshold}.png"
-    plt.savefig(save_path, dpi=350, bbox_inches='tight')
+        save_path = (
+            f"plots_for_paper/prop_good_tm_seq_lt_{seq_threshold}_tm_ge_{tm_threshold}.png"
+        )
+    plt.savefig(save_path, dpi=350, bbox_inches="tight")
     plt.close()
 
 def make_structure_sequence_similarity_plots(
@@ -205,7 +250,7 @@ def make_structure_sequence_similarity_plots(
     legend_fontsize = 26
 
     for structure_metric in structure_metrics:
-        plt.figure(figsize=(11, 8), dpi=350)
+        plt.figure(figsize=(8, 11), dpi=350)
 
         # ProFam ensemble
         if plot_ensemble:
@@ -344,16 +389,27 @@ def make_structure_sequence_similarity_plots(
 
 
 
-# entropy_correlation_density_plots()
-make_structure_sequence_similarity_plots(
-    profam_ensemble_df = profam_df[profam_df.generated_pdb.str.contains("ensemble")], 
-    profam_single_df = profam_df[profam_df.generated_pdb.str.contains("single")], 
-    poet_df = poet_df, 
-    random_df = random_df, 
-    plot_ensemble=True, 
-    plot_single=True, 
-    plot_poet=True, 
-    plot_random=True,
-    save_name="foldseek_combined_val_test_2025_11_19",
+# # entropy_correlation_density_plots()
+# make_structure_sequence_similarity_plots(
+#     profam_ensemble_df = profam_df[profam_df.generated_pdb.str.contains("ensemble")], 
+#     profam_single_df = profam_df[profam_df.generated_pdb.str.contains("single")], 
+#     poet_df = poet_df, 
+#     random_df = random_df, 
+#     plot_ensemble=True, 
+#     plot_single=True, 
+#     plot_poet=True, 
+#     plot_random=True,
+#     save_name="foldseek_combined_val_test_2025_11_19",
+# )
+seq_threshold = 0.5
+tm_threshold = 0.5
+barplot_prop_with_good_tm_score(
+    profam_df_ensemble,
+    profam_df_single,
+    poet_df,
+    random_df,
+    seq_threshold=seq_threshold,
+    tm_threshold=tm_threshold,
+    include_ci=True,
+    save_path=f"plots_for_paper/prop_good_tm_seq_lt_{seq_threshold}_tm_ge_{tm_threshold}_2025_11_22.png",
 )
-barplot_prop_with_good_tm_score(profam_df, poet_df, random_df, seq_threshold=0.4, tm_threshold=0.5, include_ci=True, save_path="plots_for_paper/prop_good_tm_seq_lt_0.4_tm_ge_0.5.png")

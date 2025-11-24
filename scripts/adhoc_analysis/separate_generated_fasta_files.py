@@ -37,7 +37,8 @@ import pandas as pd
 # pattern = "../sampling_results/poet/poet_foldseek_*/generated_sequences_foldseek_*/*_samples20_seed42.fasta"
 # output_dir = "../sampling_results/poet/poet_foldseek_combined_val_test_single_colabfold_fastas_seq_sim_lt_0p5"
 # pattern = "../sampling_results/foldseek_combined_val_test_no_ensemble_2025_10_01/*.fasta"
-pattern = "../sampling_results/foldseek_combined_val_test_poet_exact_prompts_no_ensemble_2025_10_01/*.fasta"
+# pattern = "../sampling_results/foldseek_combined_val_test_poet_exact_prompts_no_ensemble_2025_10_01/*.fasta"
+pattern = "../sampling_results/profam_foldseek128_ensemble8_25_11_22/*.fasta"
 output_dir = f"{os.path.dirname(pattern)}/seq_id_lt_0p5_median_only"
 
 seq_sim_upper_bound = 0.5

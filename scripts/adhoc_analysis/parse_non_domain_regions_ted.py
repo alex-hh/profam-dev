@@ -8,7 +8,7 @@ from Bio.PDB import PDBParser, PDBIO, Select
 from Bio.SeqUtils import seq1
 
 # Constants
-DATA_DIR = "/Users/judewells/Documents/dataScienceProgramming/cath_plm/data/afdb_disordered"
+DATA_DIR = "/Users/judewells/Documents/dataScienceProgramming/cath_plm/data/afdb_disordered_debug_to_delete"
 TSV_PATH = os.path.join(DATA_DIR, "non_domain_regions_annotated_v2.tsv")
 FASTA_PATH = os.path.join(DATA_DIR, "non_domain_regions_annotated_v2.fasta")
 OUTPUT_DIR = os.path.join(DATA_DIR, "cropped_regions")
@@ -352,11 +352,14 @@ def main(df_gap_save_path, df_ordered_save_path, single_fasta_dir, max_prop_ss):
             print("No gap intervals found or processed.")
     df_gap = df_gap[df_gap['stride_coil'] >= (1 - max_prop_ss)]
     records = list(SeqIO.parse("../data/afdb_disordered/non_domain_regions_annotated_v2.fasta", "fasta"))
+    counter = 0
     for idx, row in df_gap.iterrows():
         chain_id = f"{row['chain_id']}/{row['span_start']}-{row['span_end']}"
         matched_record = [r for r in records if r.id == chain_id]
         if len(matched_record) == 0:
             ordered_row = df_ordered[df_ordered['chain_id'] == row['chain_id']].iloc[0]
+            if ordered_row['stride_coil'] <= max_prop_ss:
+                counter += 1
             chain_id = f"{ordered_row['chain_id']}/{ordered_row['span_start']}-{ordered_row['span_end']}"
             matched_record = [r for r in records if r.id == chain_id]
             if len(matched_record) == 0:
@@ -367,11 +370,12 @@ def main(df_gap_save_path, df_ordered_save_path, single_fasta_dir, max_prop_ss):
         record = matched_record[0]
         with open(os.path.join(single_fasta_dir, f"{chain_id.replace('/', '_')}.fasta"), "w") as f:
             f.write(f">{chain_id}\n{record.seq}\n")
+    print(f"counted rows where stride_coil <= {max_prop_ss}: {counter}")
 
 if __name__ == "__main__":
     df_gap_save_path = "../data/afdb_disordered/gap_intervals_stride.tsv"
     df_ordered_save_path = os.path.join(DATA_DIR, "ordered_spans_stride.tsv")
-    single_fasta_dir = "../data/afdb_disordered/single_seq_fastas"
+    single_fasta_dir = "../data/afdb_disordered_debug_to_delete/single_seq_fastas"
     os.makedirs(single_fasta_dir, exist_ok=True)
     max_prop_ss = 0.25
     main(df_gap_save_path, df_ordered_save_path, single_fasta_dir, max_prop_ss)

@@ -59,3 +59,4 @@ model_checkpoints/abyoeovl/checkpoints/last.ckpt
 tests/test_min20_max90_mapping_alignment.py
 plots_for_paper/casp14_sythetic_msa_pymols/
 plots_for_paper/casp14_synthetic_worse/
+plots_for_paper/afdb_disordered/
