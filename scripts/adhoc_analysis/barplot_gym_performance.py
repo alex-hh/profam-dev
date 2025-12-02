@@ -61,9 +61,7 @@ def make_barplot(model_results: dict, output_dir: str) -> str:
     fig.subplots_adjust(bottom=0.35, left=0.08, right=0.98)
 
     out_png = os.path.join(output_dir, "gym_performance_barplot.png")
-    out_pdf = os.path.join(output_dir, "gym_performance_barplot.pdf")
     fig.savefig(out_png, dpi=300, bbox_inches="tight")
-    fig.savefig(out_pdf, dpi=300, bbox_inches="tight")
     plt.close(fig)
     return out_png
 
@@ -149,9 +147,7 @@ def _make_horizontal_lineplot(
         fig.subplots_adjust(left=0.42, right=0.98, top=0.94, bottom=0.06)
 
         out_png = os.path.join(output_dir, f"{out_basename}.png")
-        out_pdf = os.path.join(output_dir, f"{out_basename}.pdf")
         fig.savefig(out_png, dpi=300, bbox_inches="tight")
-        fig.savefig(out_pdf, dpi=300, bbox_inches="tight")
         plt.close(fig)
         return out_png
 

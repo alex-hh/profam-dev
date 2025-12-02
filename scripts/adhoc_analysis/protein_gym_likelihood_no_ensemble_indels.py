@@ -25,10 +25,12 @@ if __name__ == "__main__":
     npz_files = glob.glob("logs/saturn_cloud_good_runs/abyoeovl_openfold_fs50_ur90_memmap_251m/copied_2025-06-23_22-18/2025-06-10_22-48-14-455325/indels_poet_msa_diversity_weighting_only/*.npz")
     save_dir = "plots_for_paper/INDELS_gym_spearman_by_n_samples_and_likelihood_abyoeovl_poet_msa_diversity_weighting_only/eda_plots"
 
+
     os.makedirs(save_dir, exist_ok=True)
     target_score = -1.3
     dms_df = pd.read_csv("../data/ProteinGym/DMS_indels.csv")
     tokens_used = []
+    min_coverages = []
     spearman_scores = []
     normalised_spearman_scores = []
     for npz_file in npz_files:

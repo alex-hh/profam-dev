@@ -50,12 +50,16 @@ if __name__ == "__main__":
     tokens_used = []
     spearman_scores = []
     normalised_spearman_scores = []
+    min_coverages = []
+    mean_coverages = []
     for npz_file in npz_files:
         data = np.load(npz_file)
         matched_row = dms_df[dms_df.DMS_id == npz_file.split("/")[-1].split("_v10")[0].replace("batch_", "")]
         if len(matched_row) != 1:
             bp=1
         sequence_length = matched_row.seq_len.values[0]
+        min_coverages.extend(list(data['min_coverage_list']))
+        mean_coverages.extend(list(data['mean_coverage_list']))
         tokens_used.extend(list(data['tok_cnt_list'] + sequence_length))
         spearman_scores.extend(list(data['spearman_list']))
         sp_scores = data['spearman_list']
@@ -73,6 +77,8 @@ if __name__ == "__main__":
     tokens_used_np = np.asarray(tokens_used)
     spearman_np = np.asarray(spearman_scores)
     normalised_np = np.asarray(normalised_spearman_scores, dtype=float)
+    min_coverages_np = np.asarray(min_coverages)
+    mean_coverages_np = np.asarray(mean_coverages)
     correlation = spearmanr(tokens_used_np, spearman_np)[0]
 
     # Scatter with LOWESS (raw Spearman)
@@ -100,6 +106,35 @@ if __name__ == "__main__":
     plt.legend()
     plt.tight_layout()
     plt.savefig(f"{save_dir}/normalised_spearman_vs_tokens_used.png", dpi=200)
+    plt.close()
+
+
+    # Scatter with LOWESS (normalised Spearman)
+    corr_norm = spearmanr(min_coverages_np, spearman_np)[0]
+    plt.figure(figsize=(7, 5))
+    plt.scatter(min_coverages_np, spearman_np, alpha=0.5, s=10, label="Runs")
+    lowess_fit_min_cov = lowess(spearman_np, min_coverages_np, frac=0.3, it=0, return_sorted=True)
+    plt.plot(lowess_fit_min_cov[:, 0], lowess_fit_min_cov[:, 1], color="red", linewidth=2, label="LOWESS (frac=0.3)")
+    plt.xlabel("Minimum coverage")
+    plt.ylabel("Spearman correlation")
+    plt.title("Spearman vs. minimum coverage")
+    plt.legend()
+    plt.tight_layout()
+    plt.savefig(f"{save_dir}/spearman_vs_minimum_coverage.png", dpi=200)
+    plt.close()
+
+    # Scatter with LOWESS (normalised Spearman)
+    corr_norm = spearmanr(mean_coverages_np, spearman_np)[0]
+    plt.figure(figsize=(7, 5))
+    plt.scatter(mean_coverages_np, spearman_np, alpha=0.5, s=10, label="Runs")
+    lowess_fit_mean_cov = lowess(spearman_np, mean_coverages_np, frac=0.3, it=0, return_sorted=True)
+    plt.plot(lowess_fit_mean_cov[:, 0], lowess_fit_mean_cov[:, 1], color="red", linewidth=2, label="LOWESS (frac=0.3)")
+    plt.xlabel("Mean coverage")
+    plt.ylabel("Spearman correlation")
+    plt.title("Spearman vs. mean coverage")
+    plt.legend()
+    plt.tight_layout()
+    plt.savefig(f"{save_dir}/spearman_vs_mean_coverage.png", dpi=200)
     plt.close()
 
 

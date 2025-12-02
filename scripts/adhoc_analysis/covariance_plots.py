@@ -37,10 +37,25 @@ def mean_ci_95(x: np.ndarray, z: float = 1.96):
 def plot_histogram(profam_vals: np.ndarray, poet_vals: np.ndarray, target_column: str, save_dir: str):
     os.makedirs(save_dir, exist_ok=True)
     plt.figure(figsize=(8, 6))
+
+    # Calculate common bins
+    all_data = []
+    if profam_vals.size > 0:
+        all_data.append(profam_vals)
+    if poet_vals is not None and poet_vals.size > 0:
+        all_data.append(poet_vals)
+    
+    if all_data:
+        combined_data = np.concatenate(all_data)
+        min_val, max_val = combined_data.min(), combined_data.max()
+        bins = np.linspace(min_val, max_val, 8) # 8 bins
+    else:
+        bins = 20
+
     if profam_vals.size > 0:
         sns.histplot(
             profam_vals,
-            bins=8,
+            bins=bins,
             stat="count",
             color=COLORS["ProFam"],
             label="ProFam",
@@ -50,7 +65,7 @@ def plot_histogram(profam_vals: np.ndarray, poet_vals: np.ndarray, target_column
     if poet_vals is not None and poet_vals.size > 0:
         sns.histplot(
             poet_vals,
-            bins=8,
+            bins=bins,
             stat="count",
             color=COLORS["PoET"],
             label="PoET",
@@ -72,7 +87,7 @@ def plot_histogram(profam_vals: np.ndarray, poet_vals: np.ndarray, target_column
                 color=COLORS["ProFam"],
                 ha="center",
                 va="top",
-                fontsize=13,
+                fontsize=16,
                 fontfamily="serif",
             )
     if poet_vals is not None and poet_vals.size > 0:
@@ -86,19 +101,20 @@ def plot_histogram(profam_vals: np.ndarray, poet_vals: np.ndarray, target_column
                 color=COLORS["PoET"],
                 ha="center",
                 va="top",
-                fontsize=13,
+                fontsize=16,
                 fontfamily="serif",
             )
-    plt.xlabel("PCC of empirical covariance tensor natural vs. generated sequences", fontfamily='serif', fontsize=12)
-    plt.ylabel("Count", fontfamily='serif', fontsize=12)
-    plt.title(f"PCC of empirical covariance tensor natural vs. generated sequences", fontfamily='serif', fontsize=14, pad=16)
+    plt.xlabel("PCC of empirical covariance tensor natural vs. generated sequences", fontfamily='serif', fontsize=16)
+    plt.ylabel("Count", fontfamily='serif', fontsize=16)
+    plt.title(f"PCC of empirical covariance tensor natural vs. generated sequences", fontfamily='serif', fontsize=18, pad=16)
     legend = plt.legend(frameon=False)
     if legend is not None:
         for text in legend.get_texts():
             text.set_fontfamily('serif')
-            text.set_fontsize(12)
-    plt.xticks(fontfamily='serif', fontsize=10)
-    plt.yticks(fontfamily='serif', fontsize=10)
+            text.set_fontsize(16)
+    plt.xticks(fontfamily='serif', fontsize=14)
+    plt.yticks(fontfamily='serif', fontsize=14)
+    plt.xlim(0, 1)
     plt.tight_layout()
     out_path = os.path.join(save_dir, f"covariance_hist_{target_column}.png")
     plt.savefig(out_path, dpi=300, bbox_inches="tight")
@@ -129,10 +145,10 @@ def plot_bar_with_mean_ci(profam_vals: np.ndarray, poet_vals: np.ndarray, target
 
     plt.figure(figsize=(7, 5))
     plt.bar(labels, means, color=bar_colors, yerr=yerr, capsize=4)
-    plt.ylabel(f"PCC", fontfamily='serif', fontsize=12)
-    plt.title(f"PCC of empirical covariance tensor natural vs. generated sequences", fontfamily='serif', fontsize=14, pad=12)
-    plt.xticks(fontfamily='serif', fontsize=11)
-    plt.yticks(fontfamily='serif', fontsize=10)
+    plt.ylabel(f"PCC", fontfamily='serif', fontsize=16)
+    plt.title(f"PCC of empirical covariance tensor natural vs. generated sequences", fontfamily='serif', fontsize=18, pad=12)
+    plt.xticks(fontfamily='serif', fontsize=15)
+    plt.yticks(fontfamily='serif', fontsize=14)
     plt.tight_layout()
     out_path = os.path.join(save_dir, f"covariance_bar_{target_column}.png")
     plt.savefig(out_path, dpi=300, bbox_inches="tight")
@@ -144,11 +160,12 @@ if __name__ == "__main__":
     profam_csv_path = "../sampling_results/profam_ec_multi_seq_clustered_c70_pid_30_no_ensemble_1200/covariance_analysis.csv"
     poet_csv_path = "../sampling_results/poet/ec_multi_clustered_c70_pid_30_poet_1200_min_count_200_max_percent_gaps_70/covariance_analysis.csv"
 
-    profam_csv_path = "/mnt/disk2/cath_plm/sampling_results/foldseek_combined_val_test_single_seq_synthetic_msa_2025_11_13/covariance_analysis.csv"
-    poet_csv_path = None
+    # profam_csv_path = "/mnt/disk2/cath_plm/sampling_results/foldseek_combined_val_test_single_seq_synthetic_msa_2025_11_13/covariance_analysis.csv"
+    # profam_csv_path = "../sampling_results/profam_ec_single_seq_clustered_c70_pid_30_no_ensemble_1200/covariance_analysis.csv"
+    # poet_csv_path = "../sampling_results/poet/ec24_deep_single_seq_fastas_1200_samples/covariance_analysis.csv"
 
     target_column = "global_r"
-    save_dir = "plots_for_paper/profam_foldseek_128_held_out_single_seq_synthetic_msa"
+    save_dir = "plots_for_paper/ec_24_multi_seq_synthetic_msa/"
 
     profam_vals = load_numeric_series(profam_csv_path, target_column)
     poet_vals = None if poet_csv_path is None else load_numeric_series(poet_csv_path, target_column)

@@ -240,7 +240,7 @@ def process_parquet_chunk(parquet_path: str,
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Filter FunFams by clustering (20% ID, 70% cov). Keep largest cluster only.")
+    parser = argparse.ArgumentParser(description="Filter FunFams by clustering (30% ID, 80% cov). Keep largest cluster only.")
     parser.add_argument("--input_parquet", default="../data/funfams/s50_parquets_filtered_no_discontinuous/train_test_split_v2/test_filtered/test_filtered_filtered.parquet", help="Path to input parquet file.")
     parser.add_argument("--output_dir", default="../data/funfams/s50_parquets_filtered_no_discontinuous_clustered/train_test_split_v2/test_filtered/", help="Directory to save output chunks.")
     parser.add_argument("--task_index", type=int, default=0, help="Task index (0-based).")

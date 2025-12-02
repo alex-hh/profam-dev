@@ -13,8 +13,8 @@ Number of lines in uniref90.fasta:
 1479892305
 1_479_892_305
 
-Number of sequences in uniref90.fasta:
-204_806_909 sequence
+Number of sequences in uniref90.fasta (2025_01 release):
+204,806,910 sequence
 
 TAKES 30 MINUTES AS A SINGLE TASK
 """

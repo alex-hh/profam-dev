@@ -409,7 +409,9 @@ def prop_fasta_is_gaps(fasta_path: str) -> float:
 if __name__ == "__main__":
     # synthetic_fasta_pattern = "../sampling_results/profam_ec_multi_seq_clustered_c70_pid_30_no_ensemble/*.fasta"
     # synthetic_fasta_pattern = "../sampling_results/profam_ec_multi_seq_clustered_c70_pid_30_no_ensemble_1200/*.fasta"
-    synthetic_fasta_pattern = "../sampling_results/poet/ec_multi_clustered_c70_pid_30_poet_1200_min_count_200_max_percent_gaps_70/*/*_samples1200_seed42.fasta"
+    # synthetic_fasta_pattern = "../sampling_results/poet/ec_multi_clustered_c70_pid_30_poet_1200_min_count_200_max_percent_gaps_70/*/*_samples1200_seed42.fasta"
+    # synthetic_fasta_pattern = "../sampling_results/profam_ec_single_seq_clustered_c70_pid_30_no_ensemble_1200/*.fasta"
+    synthetic_fasta_pattern = "../sampling_results/poet/ec24_deep_single_seq_fastas_1200_samples/*samples1200_seed42.fasta"
     synthetic_fasta_paths = glob.glob(synthetic_fasta_pattern)
     synthetic_ec_nums = [os.path.basename(f).split("_cluster")[0] for f in synthetic_fasta_paths]
     natural_fasta_pattern = "../data/ec/ec_validation_dataset_clustered_c70_pid_30/alignments/*filtered.fasta"
@@ -430,14 +432,14 @@ if __name__ == "__main__":
         # if lines_in_fasta(natural_eval_fasta) < min_natural_seqs:
         #     continue
         # Build combined alignment and split into aligned natural and aligned synthetic
-        concat_aln_path = make_combined_aligned_fastas_without_add(natural_eval_fasta, synthetic_fasta)
+        # concat_aln_path = make_combined_aligned_fastas_without_add(natural_eval_fasta, synthetic_fasta)
         nat_aln_path, syn_aln_path, _combined_aln = make_combined_aligned_fastas(natural_eval_fasta, synthetic_fasta)
         natural_prop_gaps = prop_fasta_is_gaps(natural_eval_fasta)
         # if natural_prop_gaps > max_prop_gaps:
         #     continue
-        aligned_prop_gaps_no_add = prop_fasta_is_gaps(concat_aln_path)
+        # aligned_prop_gaps_no_add = prop_fasta_is_gaps(concat_aln_path)
         aligned_prop_gaps = prop_fasta_is_gaps(nat_aln_path)
-        print(f"Natural prop gaps: {round(natural_prop_gaps, 2)}, Aligned prop gaps: {round(aligned_prop_gaps, 2)}, Aligned prop gaps no add: {round(aligned_prop_gaps_no_add, 2)}")
+        print(f"Natural prop gaps: {round(natural_prop_gaps, 2)}, Aligned prop gaps: {round(aligned_prop_gaps, 2)}")
         # Compute covariance correlations on synchronized columns
         results = assess_correlation_preservation(nat_aln_path, [syn_aln_path])
         for k, v in results.items():
