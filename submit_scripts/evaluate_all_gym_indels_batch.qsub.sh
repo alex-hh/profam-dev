@@ -5,7 +5,7 @@
 #$ -l tmem=127.9G
 #$ -l gpu=true
 #$ -l gpu_type=(rtx3090|rtx4090|a6000|a40|a100|a100_80)
-#$ -l hostname=!(bubba-213-1*)
+# -l hostname=!(bubba-213-1*)
 #$ -l h_rt=47:55:30
 #$ -S /bin/bash
 #$ -N GYMindels2_no_downweight
@@ -50,7 +50,7 @@ data.dataset_builders.proteingym.dms_ids=null \
 data.dataset_builders.proteingym.max_mutated_sequences=1000 \
 +data.dataset_builders.proteingym.max_completion_length=null \
 data.dataset_builders.proteingym.use_filtered_msa=false \
-+model.gym_results_save_dir="${DIR}/indels_poet_msa_diversity_weighting_only_v10_no_downweight" \
++model.gym_results_save_dir="${DIR}/indels_poet_msa_diversity_weighting_only_v10_no_downweight_fix_padding" \
 +data.dataset_builders.proteingym.msa_folder_name=PoET_DMS_msa_files/DMS_indels \
 +model.gym_subsamples_per_n=120 \
 +data.dataset_builders.proteingym.task_index=$((SGE_TASK_ID - 1)) \
