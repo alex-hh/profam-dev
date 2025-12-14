@@ -649,7 +649,12 @@ class BaseFamilyLitModule(BaseLitModule):
             # start_ix is 0 as this is likelihood for first AA (pos 1)
             log_likelihood = log_likelihood_from_outputs(outputs, labels, start_ix=0)
 
-            all_lls.append(log_likelihood.mean(-1))  # b_mut
+            # mask padded positions in before computing the mean.
+            shift_labels = labels[..., 1:].to(log_likelihood.device)  # aligns with start_ix=0
+            mask = shift_labels != -100
+            denom = mask.sum(dim=-1).clamp(min=1)
+            ll_mean = (log_likelihood * mask).sum(dim=-1) / denom
+            all_lls.append(ll_mean)
 
         lls = torch.cat(all_lls).cpu().float().numpy()
         return lls
@@ -708,7 +713,13 @@ class BaseFamilyLitModule(BaseLitModule):
                 outputs, labels, start_ix=likelihood_start_ix
             )  # 1, L
 
-            all_lls.append(log_likelihood.mean(-1).item())
+            # mask padded positions in before computing the mean.
+            shift_labels = labels[..., 1:].to(log_likelihood.device)  # aligns with start_ix=0
+            mask = shift_labels != -100
+            denom = mask.sum(dim=-1).clamp(min=1)
+            ll_mean = (log_likelihood * mask).sum(dim=-1) / denom
+            all_lls.append(ll_mean)
+
         lls = np.array(all_lls)
         return lls
 
@@ -745,7 +756,12 @@ class BaseFamilyLitModule(BaseLitModule):
             log_likelihood = log_likelihood_from_outputs(
                 outputs, labels, start_ix=1
             )  # 1, L
-            all_lls.append(log_likelihood.mean(-1))
+            # mask padded positions in before computing the mean.
+            shift_labels = labels[..., 1:].to(log_likelihood.device)  # aligns with start_ix=0
+            mask = shift_labels != -100
+            denom = mask.sum(dim=-1).clamp(min=1)
+            ll_mean = (log_likelihood * mask).sum(dim=-1) / denom
+            all_lls.append(ll_mean)
 
         lls = torch.cat(all_lls).cpu().float().numpy()
         return lls
