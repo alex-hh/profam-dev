@@ -8,30 +8,8 @@
 #SBATCH --gres=gpu:4
 #SBATCH --cpus-per-task=64
 #SBATCH --mem=256G
-#SBATCH --signal=B:USR1@600
 
 set -euo pipefail
-
-# Requeue on pre-timeout and forward TERM to child so it can checkpoint
-pre_timeout_handler() {
-  echo "[$(date)] SIGUSR1 received: pre-timeout; asking child to checkpoint and exit"
-  date
-  if [ -n "${APP_PID:-}" ]; then
-    kill -TERM "-\$APP_PID" 2>/dev/null || true
-  fi
-}
-
-propagate_term() {
-  echo "[$(date)] SIGTERM received: forwarding to child and waiting"
-  if [ -n "${APP_PID:-}" ]; then
-    kill -TERM "-\$APP_PID" 2>/dev/null || true
-    wait "$APP_PID" || true
-  fi
-  exit 0
-}
-
-trap pre_timeout_handler USR1
-trap propagate_term TERM
 
 # Create host-side log dir for Slurm stdout/err if not present
 mkdir -p /p/project1/hai_1116/ProFam/logs/slurm
@@ -69,8 +47,8 @@ else
   CKPT_PATH_IN_CONTAINER=""
 fi
 
-# Launch inside Apptainer (background) so traps can run
-setsid apptainer exec --nv \
+# Launch inside Apptainer
+apptainer exec --nv \
   --bind /p/project1/hai_1116/ProFam/profam:/workspace \
   --bind /p/project1/hai_1116/ProFam/data:/data \
   --bind "$RUN_BASE":$CONTAINER_LOGS \
@@ -101,8 +79,5 @@ setsid apptainer exec --nv \
       ${CKPT_PATH_IN_CONTAINER:+ckpt_path=$CKPT_PATH_IN_CONTAINER}
   '
 
-# Capture PID and wait to propagate signals
-APP_PID=$!
-wait $APP_PID
 
 

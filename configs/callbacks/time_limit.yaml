@@ -1,0 +1,5 @@
+time_limit:
+  _target_: src.utils.callbacks.TimeLimitCheckpoint
+  limit_hours: 24.0
+  buffer_minutes: 20.0
+

@@ -1,4 +1,5 @@
 import hashlib
+import os
 import time
 from typing import Any, Dict, Optional, Union
 
@@ -558,3 +559,51 @@ class StepGradientAccumulationScheduler(Callback):
         trainer.accumulate_grad_batches = self._get_accumulate_grad_batches(
             trainer.global_step
         )
+
+class TimeLimitCheckpoint(Callback):
+    def __init__(self, limit_hours: float = 24.0, buffer_minutes: float = 20.0):
+        super().__init__()
+        self.limit_seconds = limit_hours * 3600
+        self.buffer_seconds = buffer_minutes * 60
+        self.start_time = time.time()
+        self.saved = False
+
+    def _check_and_save(self, trainer: L.Trainer, pl_module: L.LightningModule) -> None:
+        if self.saved:
+            return
+
+        elapsed = time.time() - self.start_time
+        if elapsed >= (self.limit_seconds - self.buffer_seconds):
+            rank_zero_info(f"Time limit approaching ({elapsed/3600:.2f}h elapsed). Saving checkpoint to 'last.ckpt'...")
+            
+            # Save to checkpoints/last.ckpt relative to default_root_dir
+            ckpt_dir = os.path.join(trainer.default_root_dir, "checkpoints")
+            os.makedirs(ckpt_dir, exist_ok=True)
+            ckpt_path = os.path.join(ckpt_dir, "last.ckpt")
+            
+            try:
+                trainer.save_checkpoint(ckpt_path)
+                self.saved = True
+                rank_zero_info(f"Checkpoint successfully saved to {ckpt_path}")
+            except Exception as e:
+                rank_zero_warn(f"Failed to save time-limit checkpoint: {e}")
+
+    def on_train_batch_end(
+        self,
+        trainer: L.Trainer,
+        pl_module: L.LightningModule,
+        outputs: Dict[str, Any],
+        batch: Any,
+        batch_idx: int,
+    ) -> None:
+        self._check_and_save(trainer, pl_module)
+
+    def on_validation_batch_start(
+        self,
+        trainer: L.Trainer,
+        pl_module: L.LightningModule,
+        batch: Any,
+        batch_idx: int,
+        dataloader_idx: int = 0,
+    ) -> None:
+        self._check_and_save(trainer, pl_module)

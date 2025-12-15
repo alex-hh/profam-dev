@@ -6,6 +6,7 @@ defaults:
   - timer
   - print
   - sample_counter
+  - time_limit
   - _self_
 
 model_checkpoint:
