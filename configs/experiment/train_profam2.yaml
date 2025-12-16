@@ -142,7 +142,9 @@ trainer:
   use_distributed_sampler: false
 paths:
   root_dir: ${oc.env:PROJECT_ROOT}
-  data_dir: ../ProFam-atlas
+  # IMPORTANT: must be absolute or anchored to PROJECT_ROOT because Hydra chdirs into hydra.run.dir.
+  # On the cluster we typically bind the atlas to /ProFam_atlas; override via PROFAM_ATLAS_DIR if needed.
+  data_dir: ${oc.env:PROFAM_ATLAS_DIR,${paths.root_dir}/../ProFam_atlas}
   log_dir: ${paths.root_dir}/logs/${experiment_group}
   output_dir: ${hydra:runtime.output_dir}
   work_dir: ${hydra:runtime.cwd}

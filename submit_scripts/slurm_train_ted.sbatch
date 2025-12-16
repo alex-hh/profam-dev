@@ -53,6 +53,8 @@ apptainer exec --nv \
   --bind /p/project1/hai_1116/ProFam/data:/data \
   --bind /p/project1/hai_1116/ProFam/ProFam_atlas:/ProFam_atlas \
   --bind "$RUN_BASE":$CONTAINER_LOGS \
+  --env PROJECT_ROOT=/workspace \
+  --env PROFAM_ATLAS_DIR=/ProFam_atlas \
   --env WANDB_DIR=$CONTAINER_LOGS \
   --env WANDB_CACHE_DIR=$CONTAINER_LOGS/.wandb_cache \
   --env HF_HOME=$CONTAINER_LOGS/.hf \
@@ -76,6 +78,7 @@ apptainer exec --nv \
       logger.wandb.save_dir=/logs \
       logger.wandb.log_hydra_config_file=false \
       trainer.devices=auto \
+      paths.data_dir=/ProFam_atlas \
       "hydra.run.dir=/logs/runs/$RUN_ID" \
       ${CKPT_PATH_IN_CONTAINER:+ckpt_path=$CKPT_PATH_IN_CONTAINER}
   '
