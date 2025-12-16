@@ -51,6 +51,7 @@ fi
 apptainer exec --nv \
   --bind /p/project1/hai_1116/ProFam/profam:/workspace \
   --bind /p/project1/hai_1116/ProFam/data:/data \
+  --bind /p/project1/hai_1116/ProFam/ProFam-atlas:/ProFam-atlas \
   --bind "$RUN_BASE":$CONTAINER_LOGS \
   --env WANDB_DIR=$CONTAINER_LOGS \
   --env WANDB_CACHE_DIR=$CONTAINER_LOGS/.wandb_cache \
