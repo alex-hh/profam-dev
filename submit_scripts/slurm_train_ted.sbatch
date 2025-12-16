@@ -55,6 +55,7 @@ apptainer exec --nv \
   --bind "$RUN_BASE":$CONTAINER_LOGS \
   --env PROJECT_ROOT=/workspace \
   --env PROFAM_ATLAS_DIR=/ProFam_atlas \
+  --env PROFAM_GYM_DIR=/data/ProteinGym \
   --env WANDB_DIR=$CONTAINER_LOGS \
   --env WANDB_CACHE_DIR=$CONTAINER_LOGS/.wandb_cache \
   --env HF_HOME=$CONTAINER_LOGS/.hf \
@@ -79,6 +80,7 @@ apptainer exec --nv \
       logger.wandb.log_hydra_config_file=false \
       trainer.devices=auto \
       paths.data_dir=/ProFam_atlas \
+      paths.gym_data_dir=/data/ProteinGym \
       "hydra.run.dir=/logs/runs/$RUN_ID" \
       ${CKPT_PATH_IN_CONTAINER:+ckpt_path=$CKPT_PATH_IN_CONTAINER}
   '

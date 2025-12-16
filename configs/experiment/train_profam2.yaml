@@ -148,7 +148,8 @@ paths:
   log_dir: ${paths.root_dir}/logs/${experiment_group}
   output_dir: ${hydra:runtime.output_dir}
   work_dir: ${hydra:runtime.cwd}
-  gym_data_dir: ${paths.data_dir}/ProteinGym
+  # ProteinGym lives under the general data mount (often /data), not in the atlas directory.
+  gym_data_dir: ${oc.env:PROFAM_GYM_DIR,${paths.root_dir}/../data/ProteinGym}
 extras:
   ignore_warnings: false
   enforce_tags: true
