@@ -1,7 +1,7 @@
 #!/bin/bash
 #SBATCH -A hai_1116
 #SBATCH -p dc-hwai
-#SBATCH --job-name=profam-train
+#SBATCH --job-name=profam2-train
 #SBATCH --output=logs/slurm/%x-%j.out
 #SBATCH --error=logs/slurm/%x-%j.err
 #SBATCH --time=24:00:00
@@ -70,7 +70,7 @@ apptainer exec --nv \
     mkdir -p /logs/tmp /logs/.wandb_cache /logs/.hf /logs/.torch /logs/.mpl /logs/.cache
     cd /workspace
     python src/train.py \
-      experiment=replicate_best_training_run_no_funfams \
+      experiment=train_profam2 \
       logger.wandb.offline=true \
       logger.wandb.save_dir=/logs \
       logger.wandb.log_hydra_config_file=false \
