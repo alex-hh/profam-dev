@@ -10,7 +10,7 @@ defaults:
   - override /logger: null
   - _self_
 task_name: train
-experiment_group: debug
+experiment_group: ProFam2
 tags:
 - ${experiment_group}
 train: true
